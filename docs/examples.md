@@ -34,6 +34,18 @@ Execute code in isolated environments with multiple backend options.
     - **Docker**: `DockerCodeExecToolProvider.from_image("python:3.12-slim")` - requires Docker
     - **E2B**: `E2BCodeExecToolProvider()` - requires `E2B_API_KEY`
 
+## Background Code Execution
+
+Start long-running commands, keep working while they run, and poll or terminate them later.
+
+```python
+--8<-- "examples/background_code_exec/background_code_exec.py:main"
+```
+
+!!! note "Sandbox requirements"
+    The sandbox needs Linux with Bash, tmux and procps. The example builds its image from
+    `examples/background_code_exec/Dockerfile`.
+
 ## MCP Integration
 
 Connect to MCP servers for additional tools.

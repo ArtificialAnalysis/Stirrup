@@ -10,7 +10,7 @@ Stirrup is a lightweight framework, or starting point template, for building age
 
 - **Essential tools built-in:**
     - Online search / web browsing
-    - Code execution (local, Docker container, E2B sandbox)
+    - Code execution (local, Docker container, E2B sandbox), with optional background commands
     - MCP client
     - Document input and output
 - **Skills system:** Extend agent capabilities with modular, domain-specific instruction packages
