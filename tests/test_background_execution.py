@@ -212,7 +212,7 @@ class TestBackgroundCodeExecToolProvider:
             path = content.split('path="')[1].split('"')[0]
             saved = await provider.run_command(f"cat {path}")
         assert "bytes omitted" in content
-        assert content.count("a") < 200
+        assert "a" * 51 not in content
         assert saved.stdout == "a" * 1000 + "END"
 
     async def test_command_longer_than_one_argument(self, provider: BackgroundCodeExecToolProvider) -> None:
@@ -221,13 +221,13 @@ class TestBackgroundCodeExecToolProvider:
             code_exec, _ = _tools(tools)
             content = await _start(code_exec, f"s={payload}; echo ${{#s}}", yield_time_ms=10_000)
         assert "<exit_code>0</exit_code>" in content
-        assert "200000" in content
+        assert '<raw preview="true">200000\n</raw>' in content
 
-    async def test_workdir(self, provider: BackgroundCodeExecToolProvider) -> None:
+    async def test_workdir(self, provider: BackgroundCodeExecToolProvider, tmp_path: Path) -> None:
         async with provider as tools:
             code_exec, _ = _tools(tools)
-            content = await _start(code_exec, "pwd", yield_time_ms=10_000, workdir="/tmp")
-        assert "/tmp" in content
+            content = await _start(code_exec, "pwd -P", yield_time_ms=10_000, workdir=str(tmp_path))
+        assert f'<raw preview="true">{tmp_path.resolve()}\n</raw>' in content
 
     async def test_min_wait_holds_a_poll_on_a_running_process(self) -> None:
         provider = BackgroundCodeExecToolProvider(HostBashProvider(), min_wait_sec=1)
