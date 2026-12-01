@@ -1,9 +1,9 @@
 """A code execution provider that follows the shell-tool conventions of coding agents.
 
 ``BackgroundCodeExecToolProvider`` is an alternative to the default blocking ``code_exec``. It follows
-the shell tools of coding agents such as Codex and Claude Code: a command gets a time budget rather than
-a hard timeout, keeps running past it under a process ID, and returns combined output whose long middle
-is cut, with the full output saved to a file.
+the shell tools of coding agents: a command gets a time budget rather than a hard timeout, keeps running
+past it under a process ID, and returns combined output whose long middle is cut, with the full output
+saved to a file.
 
 It wraps a sandboxed ``CodeExecToolProvider`` (Docker, E2B, or your own) and replaces its ``code_exec``
 tool with two tools:

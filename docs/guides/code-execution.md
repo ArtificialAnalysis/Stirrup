@@ -201,12 +201,11 @@ provider = E2BCodeExecToolProvider(
 ## Coding-Agent Code Execution
 
 `BackgroundCodeExecToolProvider` is an alternative to the default `code_exec` that follows the
-shell-tool conventions of coding agents such as Codex and Claude Code. The default tool blocks
-until the command exits or hits `shell_timeout`. This provider gives each command a time
-budget instead: when the budget runs out, the command keeps running under a process ID that
-the agent polls or terminates later, so builds, test suites and dev servers don't hold or
-kill the turn. Use it when you want an agent to work the way those coding agents do, or with
-models tuned on their tools.
+shell-tool conventions of coding agents. The default tool blocks until the command exits or
+hits `shell_timeout`. This provider gives each command a time budget instead: when the budget
+runs out, the command keeps running under a process ID that the agent polls or terminates
+later, so builds, test suites and dev servers don't hold or kill the turn. Use it when you
+want an agent to work the way coding agents do, or with models tuned on coding-agent tools.
 
 It wraps a sandboxed backend and replaces its `code_exec` tool with two tools:
 
