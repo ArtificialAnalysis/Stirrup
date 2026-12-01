@@ -5,7 +5,7 @@ This module provides code execution backends for the Agent.
 Available here (no optional dependencies):
 - Base classes and utilities from .base
 - LocalCodeExecToolProvider (uses subprocess)
-- BackgroundCodeExecToolProvider (wraps a sandboxed backend with backgroundable commands)
+- BackgroundCodeExecToolProvider (coding-agent shell conventions over a sandboxed backend)
 
 Optional backends require explicit imports:
 - DockerCodeExecToolProvider: `from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider`

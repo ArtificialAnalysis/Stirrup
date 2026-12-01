@@ -1,6 +1,7 @@
-"""Example: run long commands in the background with BackgroundCodeExecToolProvider.
+"""Example: coding-agent style code execution with BackgroundCodeExecToolProvider.
 
-The agent starts a slow command, keeps working while it runs, then polls it for the result.
+The provider replaces the blocking code_exec with coding-agent shell tools: the agent starts a slow
+command, keeps working while it runs, then polls it for the result.
 Requires Docker and `pip install 'stirrup[docker]'`.
 """
 
@@ -15,7 +16,7 @@ from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
 
 # --8<-- [start:main]
 async def main() -> None:
-    """Run an agent with backgroundable code execution in Docker."""
+    """Run an agent with coding-agent code execution in Docker."""
     client = ChatCompletionsClient(
         base_url="https://openrouter.ai/api/v1",
         model="anthropic/claude-opus-5",

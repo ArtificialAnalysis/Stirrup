@@ -1,7 +1,12 @@
-"""Backgroundable code execution: start commands, return while they run, and poll or stop them later.
+"""A code execution provider that follows the shell-tool conventions of coding agents.
 
-``BackgroundCodeExecToolProvider`` wraps a sandboxed ``CodeExecToolProvider`` (Docker, E2B, or your own)
-and replaces its blocking ``code_exec`` tool with two tools:
+``BackgroundCodeExecToolProvider`` is an alternative to the default blocking ``code_exec``. It follows
+the shell tools of coding agents such as Codex and Claude Code: a command gets a time budget rather than
+a hard timeout, keeps running past it under a process ID, and returns combined output whose long middle
+is cut, with the full output saved to a file.
+
+It wraps a sandboxed ``CodeExecToolProvider`` (Docker, E2B, or your own) and replaces its ``code_exec``
+tool with two tools:
 
 - ``code_exec`` starts a Bash command and waits up to ``yield_time_ms``. A command still running when the
   wait ends keeps running, and the result carries a process ID.
@@ -315,7 +320,10 @@ class _WaitOutcome:
 
 
 class BackgroundCodeExecToolProvider(CodeExecToolProvider):
-    """Wrap a sandboxed code execution backend with backgroundable ``code_exec`` and ``process_control`` tools.
+    """Code execution that follows coding-agent shell conventions, over a sandboxed backend.
+
+    Replaces the backend's blocking ``code_exec`` with a ``code_exec`` that yields after ``yield_time_ms``
+    and a ``process_control`` tool to poll, terminate, or list running commands.
 
     Example:
         from stirrup.tools.code_backends.background import BackgroundCodeExecToolProvider

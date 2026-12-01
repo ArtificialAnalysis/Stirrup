@@ -34,9 +34,11 @@ Execute code in isolated environments with multiple backend options.
     - **Docker**: `DockerCodeExecToolProvider.from_image("python:3.12-slim")` - requires Docker
     - **E2B**: `E2BCodeExecToolProvider()` - requires `E2B_API_KEY`
 
-## Background Code Execution
+## Coding-Agent Code Execution
 
-Start long-running commands, keep working while they run, and poll or terminate them later.
+Use `BackgroundCodeExecToolProvider` in place of the default `code_exec` to give the agent the
+shell tools coding agents use: commands that return after a time budget and keep running, then
+get polled or terminated by process ID.
 
 ```python
 --8<-- "examples/background_code_exec/background_code_exec.py:main"
