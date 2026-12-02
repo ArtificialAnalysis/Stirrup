@@ -660,7 +660,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
         command_body = (
             f"printf '%s\\n' \"$$\" > {command_pgid}; "
             f"if test -s {cgroup_file}; then cg=$(cat {cgroup_file}); "
-            f'printf \'%s\\n\' "$$" > "$cg/cgroup.procs" || true; fi; '
+            f'{{ printf \'%s\\n\' "$$" > "$cg/cgroup.procs"; }} 2>/dev/null || true; fi; '
             # Without $TMUX, the command's own tmux calls reach the default server, not this one.
             f"unset TMUX TMUX_PANE; {shell_command}; "
             f"printf '%s\\n' \"$?\" > {command_exit_tmp} && mv {command_exit_tmp} {command_exit}"
@@ -803,11 +803,12 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
 
     @classmethod
     def _prepare_termination_command(cls, directory: str, session_target: str) -> str:
+        # Record the tree before signalling, or a setsid child is orphaned and missed.
         return (
+            f"if ! test -f {directory}/exit_code; then {cls._collect_tree_command(directory)}; fi; "
             f"{cls._cgroup_kill_command(directory)}; "
             f"{cls._signal_pgid_command(directory, 'TERM')}; "
             f"if ! test -f {directory}/exit_code; then "
-            f"{cls._collect_tree_command(directory)}; "
             f"{cls._signal_tree_command(directory, 'TERM')}; "
             f"{_TMUX} kill-session -t {session_target} >/dev/null 2>&1 || true; "
             "fi"

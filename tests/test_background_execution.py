@@ -178,12 +178,13 @@ class TestBackgroundCodeExecToolProvider:
         assert "<returned_because>output</returned_because>" in content
         assert "ready" in content
 
-    async def test_terminate_stops_the_process_tree(self, provider: BackgroundCodeExecToolProvider) -> None:
+    @pytest.mark.parametrize("child", ["sleep 300", "setsid sleep 300"])
+    async def test_terminate_stops_the_process_tree(self, provider: BackgroundCodeExecToolProvider, child: str) -> None:
         async with provider as tools:
             code_exec, process_control = _tools(tools)
             content = await _start(
                 code_exec,
-                "bash -c 'sleep 300 & echo child=$!; wait'",
+                f"bash -c '{child} & echo child=$!; wait'",
                 yield_time_ms=10_000,
                 wait_for="output",
             )
