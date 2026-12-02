@@ -222,7 +222,7 @@ provider = BackgroundCodeExecToolProvider(
     DockerCodeExecToolProvider.from_image("my-image-with-tmux"),
     max_yield_time_sec=20 * 60,            # Longest single wait a call may request
     min_wait_sec=10,                       # Floor on waits for a running process
-    output_spill_threshold_chars=30_000,   # Inline preview size; the rest is saved to a file
+    output_spill_threshold_bytes=30_000,   # Inline preview size; full output is saved to a file
 )
 ```
 

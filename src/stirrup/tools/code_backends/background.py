@@ -128,7 +128,7 @@ DEFAULT_COMMAND_TIMEOUT_SEC = 5 * 60
 DEFAULT_MAX_YIELD_TIME_SEC = 20 * 60
 # Models trained on other harnesses poll with very short waits; a floor caps that turn cost.
 DEFAULT_MIN_WAIT_SEC = 10.0
-DEFAULT_OUTPUT_SPILL_THRESHOLD_CHARS = 30_000
+DEFAULT_OUTPUT_SPILL_THRESHOLD_BYTES = 30_000
 DEFAULT_OUTPUT_SPILL_MAX_BYTES = 64 * 1024 * 1024
 # stdin -> $1 as a $3-byte ring; total bytes written -> $2
 _RING_CAPTURE_SCRIPT = """\
@@ -215,7 +215,7 @@ class BackgroundableCodeExecutionParams(BaseModel):
     ]
     yield_time_ms: Annotated[
         float,
-        Field(description=f"Milliseconds to wait. Defaults to {DEFAULT_MIN_WAIT_SEC * 1000:g}."),
+        Field(description=f"Milliseconds to wait. Defaults to {DEFAULT_MIN_WAIT_SEC * 1000:g}.", allow_inf_nan=False),
     ] = DEFAULT_MIN_WAIT_SEC * 1000
     wait_for: Annotated[
         WaitFor,
@@ -251,6 +251,7 @@ class ProcessControlParams(BaseModel):
             description=(
                 f"Milliseconds to wait. Defaults to {DEFAULT_MIN_WAIT_SEC * 1000:g}; ignored when action is list."
             ),
+            allow_inf_nan=False,
         ),
     ] = DEFAULT_MIN_WAIT_SEC * 1000
     wait_for: Annotated[
@@ -345,7 +346,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
         *,
         max_yield_time_sec: float = DEFAULT_MAX_YIELD_TIME_SEC,
         min_wait_sec: float = DEFAULT_MIN_WAIT_SEC,
-        output_spill_threshold_chars: int = DEFAULT_OUTPUT_SPILL_THRESHOLD_CHARS,
+        output_spill_threshold_bytes: int = DEFAULT_OUTPUT_SPILL_THRESHOLD_BYTES,
         output_spill_max_bytes: int = DEFAULT_OUTPUT_SPILL_MAX_BYTES,
     ) -> None:
         """Initialize the provider.
@@ -357,7 +358,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             max_yield_time_sec: Longest single wait a tool call may request.
             min_wait_sec: Shortest wait for a call on a running process. Caps the turns a model spends on
                           rapid polling; a process that exits sooner still returns at once.
-            output_spill_threshold_chars: Output bytes shown inline; longer output shows its head and tail.
+            output_spill_threshold_bytes: Output bytes shown inline; longer output shows its head and tail.
             output_spill_max_bytes: Size of each process's output ring buffer. Older output is overwritten.
         """
         if isinstance(backend, LocalCodeExecToolProvider):
@@ -368,15 +369,15 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             raise ValueError("max_yield_time_sec must be non-negative")
         if min_wait_sec < 0:
             raise ValueError("min_wait_sec must be non-negative")
-        if output_spill_threshold_chars < 1:
-            raise ValueError("output_spill_threshold_chars must be positive")
+        if output_spill_threshold_bytes < 1:
+            raise ValueError("output_spill_threshold_bytes must be positive")
         if output_spill_max_bytes < 1:
             raise ValueError("output_spill_max_bytes must be positive")
         super().__init__(shell_timeout=backend._shell_timeout)  # noqa: SLF001
         self._backend = backend
         self._max_yield_time_sec = max_yield_time_sec
         self._min_wait_sec = min(min_wait_sec, max_yield_time_sec)
-        self._output_spill_threshold_chars = output_spill_threshold_chars
+        self._output_spill_threshold_bytes = output_spill_threshold_bytes
         self._output_spill_max_bytes = output_spill_max_bytes
         # Per instance, so teardown never touches processes another provider started in the same sandbox.
         self._process_root = f"{_PROCESS_ROOT_BASE}/{secrets.token_hex(_PROCESS_ID_BYTES)}"
@@ -570,7 +571,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
                 "produced so far, and an exit code when available. Running commands continue until they exit or "
                 "process_control terminates them. "
                 f"Non-empty output includes an inline preview of up to "
-                f"{self._output_spill_threshold_chars:,} output bytes and a saved file. Interactive stdin is "
+                f"{self._output_spill_threshold_bytes:,} output bytes and a saved file. Interactive stdin is "
                 "unavailable; use a pipe, heredoc, or file for input. code_exec keeps running commands alive after "
                 "it returns. Run long-lived services directly and poll them. Do not use '&'; child processes are "
                 "stopped when the command exits. An empty cmd only waits and returns no process ID."
@@ -666,14 +667,20 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             f"setsid bash -c {shlex.quote(command_body)} < /dev/null 2>&1 "
             f"| bash {ring_path} {output_log} {written_path} {self._output_spill_max_bytes} &\n"
             "ring=$!\n"
-            f"while ! test -f {command_exit}; do sleep 0.05; done\n"
+            f"while ! test -f {command_exit}; do\n"
+            # The wrapper is gone without writing command_exit, e.g. the command ran `kill 0`.
+            f'  if test -s {command_pgid} && ! kill -0 "$(cat {command_pgid})" 2>/dev/null; then break; fi\n'
+            "  sleep 0.05\n"
+            "done\n"
             f"{self._cgroup_kill_command(quoted_directory)}\n"
             f"{self._signal_pgid_command(quoted_directory, 'TERM')}\n"
             f"{self._signal_pgid_command(quoted_directory, 'KILL')}\n"
             'wait "$ring" || true\n'
-            f"code=$(cat {command_exit})\n"
-            f"printf '%s\\n' \"$code\" > {shlex.quote(directory + '/exit_code.tmp')} "
+            f"if test -f {command_exit}; then\n"
+            f"  code=$(cat {command_exit})\n"
+            f"  printf '%s\\n' \"$code\" > {shlex.quote(directory + '/exit_code.tmp')} "
             f"&& mv {shlex.quote(directory + '/exit_code.tmp')} {shlex.quote(directory + '/exit_code')}\n"
+            "fi\n"
         )
         command_text = base64.b64encode(cmd.encode()).decode()
         runner_text = base64.b64encode(runner.encode()).decode()
@@ -863,7 +870,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
 
     def _spill_script(self, process: _ProcessState, spill_path: str) -> str:
         """Copy the unread ring window to spill_path and print path/sizes plus a 30k head/tail."""
-        limit = self._output_spill_threshold_chars
+        limit = self._output_spill_threshold_bytes
         half = max(limit // 2, 1)
         max_ring = self._output_spill_max_bytes
         output_log = shlex.quote(process.directory + "/output.log")

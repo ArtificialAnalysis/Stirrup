@@ -10,6 +10,7 @@ from typing import Literal
 
 import anyio
 import pytest
+from pydantic import ValidationError
 
 from stirrup.core.models import ImageContentBlock, Tool, ToolResult
 from stirrup.tools.code_backends.background import (
@@ -193,6 +194,25 @@ class TestBackgroundCodeExecToolProvider:
             assert "<status>terminated</status>" in terminated
             assert not _pid_alive(child)
 
+    async def test_command_that_kills_its_own_group_is_reported_terminated(
+        self, provider: BackgroundCodeExecToolProvider
+    ) -> None:
+        async with provider as tools:
+            code_exec, _ = _tools(tools)
+            content = await _start(code_exec, "echo before; kill 0; echo after", yield_time_ms=10_000)
+        assert "<status>terminated</status>" in content
+        assert "<returned_because>exit</returned_because>" in content
+        assert "<exit_code>" not in content
+        assert "before" in content
+        assert "after" not in content
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_yield_time_rejects_non_finite_values(self, value: float) -> None:
+        with pytest.raises(ValidationError):
+            BackgroundableCodeExecutionParams(cmd="true", yield_time_ms=value)
+        with pytest.raises(ValidationError):
+            ProcessControlParams(action="poll", process_id="proc_0", yield_time_ms=value)
+
     async def test_exit_terminates_running_processes_and_exits_backend(self) -> None:
         backend = HostBashProvider()
         provider = BackgroundCodeExecToolProvider(backend, min_wait_sec=0)
@@ -205,7 +225,7 @@ class TestBackgroundCodeExecToolProvider:
         assert backend.exited
 
     async def test_large_output_is_previewed_and_saved(self) -> None:
-        provider = BackgroundCodeExecToolProvider(HostBashProvider(), min_wait_sec=0, output_spill_threshold_chars=100)
+        provider = BackgroundCodeExecToolProvider(HostBashProvider(), min_wait_sec=0, output_spill_threshold_bytes=100)
         async with provider as tools:
             code_exec, _ = _tools(tools)
             content = await _start(code_exec, "printf 'a%.0s' $(seq 1000); printf END", yield_time_ms=10_000)
