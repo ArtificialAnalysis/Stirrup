@@ -12,8 +12,9 @@ tool with two tools:
   wait ends keeps running, and the result carries a process ID.
 - ``process_control`` polls, terminates, or lists those processes.
 
-Each command runs in its own tmux session inside the sandbox. Its combined stdout and stderr go to a
-bounded ring buffer, and every result saves the unread output to a file and previews its head and tail.
+Each command runs in its own session on a dedicated tmux server inside the sandbox. Its combined stdout
+and stderr go to a bounded ring buffer, and every result saves the unread output to a file and previews
+its head and tail.
 On exit the provider terminates every process it started.
 
 The sandbox needs Linux, tmux, and procps; see ``BACKGROUND_TOOLS`` for the full list.
@@ -115,6 +116,8 @@ _COMMAND_CHUNK_CHARS = 48 * 1024
 _PROCESS_ROOT_BASE = "/tmp/stirrup/background"
 _PROCESS_ID_PREFIX = "proc_"
 _SESSION_PREFIX = "stirrup_"
+# A dedicated tmux server, so the agent's own tmux commands cannot list or kill these sessions.
+_TMUX = "tmux -L stirrup"
 _PROCESS_POLL_INITIAL_SEC = 0.05
 _PROCESS_POLL_MAX_SEC = 5.0
 _TERMINATE_GRACE_SEC = 1
@@ -469,7 +472,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
         # Installed is not enough: tmux needs a pty, which a non-root user may not get.
         session = shlex.quote(f"{_SESSION_PREFIX}probe_{secrets.token_hex(_PROCESS_ID_BYTES)}")
         tmux = await self._backend.run_command(
-            f"tmux new-session -d -s {session} true", timeout=_ENVIRONMENT_PROBE_TIMEOUT_SEC
+            f"{_TMUX} new-session -d -s {session} true", timeout=_ENVIRONMENT_PROBE_TIMEOUT_SEC
         )
         if tmux.exit_code != 0:
             detail = (tmux.stderr or tmux.stdout or "no output").strip()
@@ -658,7 +661,8 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             f"printf '%s\\n' \"$$\" > {command_pgid}; "
             f"if test -s {cgroup_file}; then cg=$(cat {cgroup_file}); "
             f'printf \'%s\\n\' "$$" > "$cg/cgroup.procs" || true; fi; '
-            f"{shell_command}; "
+            # Without $TMUX, the command's own tmux calls reach the default server, not this one.
+            f"unset TMUX TMUX_PANE; {shell_command}; "
             f"printf '%s\\n' \"$?\" > {command_exit_tmp} && mv {command_exit_tmp} {command_exit}"
         )
         runner = (
@@ -696,7 +700,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             f"printf %s {shlex.quote(command_text)} | base64 -d > {shlex.quote(directory + '/command.sh')} && "
             f"printf %s {shlex.quote(ring_text)} | base64 -d > {ring_path} && "
             f"printf %s {shlex.quote(runner_text)} | base64 -d > {shlex.quote(directory + '/run.sh')} && "
-            f"tmux new-session -d -s {shlex.quote(session_name)} bash {shlex.quote(directory + '/run.sh')} "
+            f"{_TMUX} new-session -d -s {shlex.quote(session_name)} bash {shlex.quote(directory + '/run.sh')} "
             f"|| {{ rm -rf {quoted_directory}; exit 1; }}"
         )
         result = await self._control_exec(setup)
@@ -805,7 +809,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
             f"if ! test -f {directory}/exit_code; then "
             f"{cls._collect_tree_command(directory)}; "
             f"{cls._signal_tree_command(directory, 'TERM')}; "
-            f"tmux kill-session -t {session_target} >/dev/null 2>&1 || true; "
+            f"{_TMUX} kill-session -t {session_target} >/dev/null 2>&1 || true; "
             "fi"
         )
 
@@ -861,7 +865,7 @@ class BackgroundCodeExecToolProvider(CodeExecToolProvider):
         return (
             f"if test -f {directory}/exit_code; then state=completed; code=$(cat {directory}/exit_code); "
             f"elif test -f {directory}/terminated; then state=terminated; code=; "
-            f"elif tmux has-session -t {target} 2>/dev/null; then state=running; code=; "
+            f"elif {_TMUX} has-session -t {target} 2>/dev/null; then state=running; code=; "
             f"elif test -f {directory}/exit_code; then state=completed; code=$(cat {directory}/exit_code); "
             "else state=terminated; code=; fi; "
             f"out=$(cat {directory}/written 2>/dev/null || printf 0); out=$(( ${{out:-0}} )); "

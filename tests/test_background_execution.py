@@ -206,6 +206,18 @@ class TestBackgroundCodeExecToolProvider:
         assert "before" in content
         assert "after" not in content
 
+    async def test_sessions_are_hidden_from_the_default_tmux_server(
+        self, provider: BackgroundCodeExecToolProvider
+    ) -> None:
+        async with provider as tools:
+            code_exec, process_control = _tools(tools)
+            process_id = _process_id(await _start(code_exec, "sleep 30"))
+            default = await _start(code_exec, "tmux ls 2>&1; true", yield_time_ms=10_000)
+            dedicated = await _start(code_exec, "tmux -L stirrup ls", yield_time_ms=10_000)
+            await _control(process_control, "terminate", process_id)
+        assert process_id not in default
+        assert process_id in dedicated
+
     @pytest.mark.parametrize("value", [float("nan"), float("inf")])
     def test_yield_time_rejects_non_finite_values(self, value: float) -> None:
         with pytest.raises(ValidationError):
