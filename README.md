@@ -25,7 +25,7 @@ Stirrup is a lightweight framework, or starting point template, for building age
 
 ## Features
 
-- 🧪 **Code execution:** Run code locally, in Docker, or in an E2B sandbox
+- 🧪 **Code execution:** Run code locally, in Docker, or in an E2B sandbox, with an optional provider that follows coding-agent shell conventions (backgrounded commands you poll later)
 - 🔎 **Online search / web browsing:** Search and fetch web pages
 - 🔌 **MCP client support:** Connect to MCP servers and use their tools/resources
 - 📄 **Document input and output:** Import files into context and produce file outputs

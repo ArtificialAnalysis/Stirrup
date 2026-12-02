@@ -25,6 +25,14 @@ Executes code in an isolated temporary directory on the host machine.
     options:
       show_source: true
 
+## BackgroundCodeExecToolProvider
+
+Alternative code execution that follows coding-agent shell conventions: `code_exec` yields after a time budget and `process_control` polls, terminates, or lists running commands. Wraps a sandboxed backend.
+
+::: stirrup.tools.code_backends.BackgroundCodeExecToolProvider
+    options:
+      show_source: true
+
 ## DockerCodeExecToolProvider
 
 Executes code in a Docker container.

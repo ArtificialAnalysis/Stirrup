@@ -17,6 +17,7 @@ All code execution backends implement `CodeExecToolProvider`, which provides:
 | `LocalCodeExecToolProvider` | Temp directory | Development, trusted code |
 | `DockerCodeExecToolProvider` | Container | Production, semi-trusted code |
 | `E2BCodeExecToolProvider` | Cloud sandbox | Production, untrusted code |
+| `BackgroundCodeExecToolProvider` | Wraps Docker, E2B or a custom sandbox | Coding agents: commands that yield and keep running |
 
 ## LocalCodeExecToolProvider
 
@@ -196,6 +197,44 @@ provider = E2BCodeExecToolProvider(
     template="custom-python-template",  # Your E2B template ID
 )
 ```
+
+## Coding-Agent Code Execution
+
+`BackgroundCodeExecToolProvider` is an alternative to the default `code_exec` that follows the
+shell-tool conventions of coding agents. The default tool blocks until the command exits or
+hits `shell_timeout`. This provider gives each command a time budget instead: when the budget
+runs out, the command keeps running under a process ID that the agent polls or terminates
+later, so builds, test suites and dev servers don't hold or kill the turn. Use it when you
+want an agent to work the way coding agents do, or with models tuned on coding-agent tools.
+
+It wraps a sandboxed backend and replaces its `code_exec` tool with two tools:
+
+- `code_exec` starts a Bash command and waits up to `yield_time_ms`. If the command is still
+  running when the wait ends, the result carries a `process_id` and the command keeps running.
+- `process_control` polls a process for new output, terminates it with its whole process tree,
+  or lists the processes still running.
+
+```python
+from stirrup.tools.code_backends import BackgroundCodeExecToolProvider
+from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+
+provider = BackgroundCodeExecToolProvider(
+    DockerCodeExecToolProvider.from_image("my-image-with-tmux"),
+    max_yield_time_sec=20 * 60,            # Longest single wait a call may request
+    min_wait_sec=10,                       # Floor on waits for a running process
+    output_spill_threshold_bytes=30_000,   # Inline preview size; full output is saved to a file
+)
+```
+
+Each result shows combined stdout and stderr produced since the last call, cut to its head and
+tail when long, and saves that output in full to a file in the sandbox that the agent can read. When the session ends,
+every process the provider started is terminated.
+
+**Requirements.** The sandbox must be Linux with Bash, tmux, and procps installed (the full
+list is `BACKGROUND_TOOLS`). The wrapped backend must run commands through a shell, so
+`allowed_commands` is not supported, and `LocalCodeExecToolProvider` is not supported because
+it rejects the absolute paths the provider uses. A subagent that shares the parent's exec env
+gets the blocking `code_exec` tool.
 
 ## File Operations
 

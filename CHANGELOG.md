@@ -13,6 +13,12 @@
   over the limit. Each agent counts only its own turns, so sub-agents take their own
   `max_cumulative_output_tokens`, and the output of compaction summaries is not counted. The
   default, `None`, means no limit.
+- `BackgroundCodeExecToolProvider`: an alternative code execution provider that follows the
+  shell-tool conventions of coding agents. It wraps a sandboxed backend (Docker, E2B, or your
+  own) and replaces the blocking `code_exec` with a `code_exec` that returns after
+  `yield_time_ms` while the command keeps running, plus `process_control` to poll, terminate,
+  or list those commands. Long output shows its head and tail and is saved in full to a file.
+  Needs Linux with tmux and procps in the sandbox.
 
 ## v0.2.1 (2026-10-22)
 
