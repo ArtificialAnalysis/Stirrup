@@ -35,7 +35,8 @@ from stirrup.core.models import (
     joined_text,
     tool_call_blocks,
 )
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools.shell import ShellToolProvider
 from stirrup.tools.web import WebToolProvider
 from stirrup.utils.logging import AgentLoggerBase
 
@@ -357,7 +358,7 @@ class SlackBot:
             copy.deepcopy(config.tools)
             if config.tools is not None
             else [
-                DockerCodeExecToolProvider.from_dockerfile(_DEFAULT_DOCKERFILE),
+                ShellToolProvider(DockerExecEnv.from_dockerfile(_DEFAULT_DOCKERFILE)),
                 WebToolProvider(),
             ]
         )

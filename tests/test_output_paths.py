@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Self
 
 import pytest
 
-from stirrup.core.models import ImageContentBlock
-from stirrup.tools.code_backends.base import (
-    CodeExecToolProvider,
-    CommandResult,
-    OutputSourceRoot,
-    _safe_output_relative_path,
-)
+from stirrup.exec_env.base import CommandResult, ExecEnv, OutputSourceRoot, _safe_output_relative_path
+from stirrup.exec_env.transfer import save_output_files
 
 POSIX_ROOT = OutputSourceRoot(path="/workspace")
 
@@ -53,21 +49,26 @@ class TestSafeOutputRelativePath:
             _safe_output_relative_path(".", source_roots=(POSIX_ROOT,))
 
 
-class _MemoryExecProvider(CodeExecToolProvider):
-    """Minimal test backend with an in-memory filesystem."""
+class _MemoryExecEnv(ExecEnv):
+    """Minimal ExecEnv with an in-memory filesystem; inherits every protocol default."""
 
     def __init__(self) -> None:
-        super().__init__()
         self.files: dict[str, bytes] = {}
         self.written: dict[str, bytes] = {}
 
-    async def __aenter__(self):  # noqa: ANN204
-        return self.get_code_exec_tool()
+    async def __aenter__(self) -> Self:
+        return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:  # noqa: ANN001
         return None
 
-    async def run_command(self, cmd: str, *, timeout: int | None = None) -> CommandResult:
+    async def run_command(
+        self,
+        cmd: str | list[str],
+        *,
+        timeout: float | None = None,
+        workdir: str | None = None,
+    ) -> CommandResult:
         raise NotImplementedError
 
     async def read_file_bytes(self, path: str) -> bytes:
@@ -85,31 +86,28 @@ class _MemoryExecProvider(CodeExecToolProvider):
     async def list_files(self, path: str) -> list[str]:  # noqa: ARG002
         return []
 
-    async def view_image(self, path: str) -> ImageContentBlock:
-        raise NotImplementedError
-
 
 class TestBaseOutputHookDefaults:
     """The documented extension-point defaults for backends that don't override them."""
 
     async def test_output_destination_identity_accepts_in_root(self) -> None:
-        identity = await _MemoryExecProvider().output_destination_identity("outbox/nested/report.txt", "outbox")
+        identity = await _MemoryExecEnv().output_destination_identity("outbox/nested/report.txt", "outbox")
         assert identity == "outbox/nested/report.txt"
 
     async def test_output_destination_identity_rejects_escape(self) -> None:
         with pytest.raises(ValueError, match="escapes output directory"):
-            await _MemoryExecProvider().output_destination_identity("elsewhere/report.txt", "outbox")
+            await _MemoryExecEnv().output_destination_identity("elsewhere/report.txt", "outbox")
 
 
 class TestCrossEnvironmentTransfer:
-    """The cross-env branch of base save_output_files (dest_env set)."""
+    """The cross-env branch of save_output_files (dest set)."""
 
     async def test_transfer_preserves_nested_paths(self) -> None:
-        source = _MemoryExecProvider()
+        source = _MemoryExecEnv()
         source.files = {"left/report.txt": b"left", "right/report.txt": b"right"}
-        dest = _MemoryExecProvider()
+        dest = _MemoryExecEnv()
 
-        result = await source.save_output_files(["left/report.txt", "right/report.txt"], "outbox", dest_env=dest)
+        result = await save_output_files(source, ["left/report.txt", "right/report.txt"], "outbox", dest=dest)
 
         assert result.failed == {}
         assert dest.written == {
@@ -120,22 +118,22 @@ class TestCrossEnvironmentTransfer:
     async def test_duplicate_destination_rejected_first_claim_holds(self) -> None:
         # "./report.txt" and "report.txt" normalize to one destination; the
         # second spelling must be rejected, not silently overwrite the first.
-        source = _MemoryExecProvider()
+        source = _MemoryExecEnv()
         source.files = {"report.txt": b"first", "./report.txt": b"second"}
-        dest = _MemoryExecProvider()
+        dest = _MemoryExecEnv()
 
-        result = await source.save_output_files(["report.txt", "./report.txt"], "outbox", dest_env=dest)
+        result = await save_output_files(source, ["report.txt", "./report.txt"], "outbox", dest=dest)
 
         assert [saved.source_path for saved in result.saved] == ["report.txt"]
         assert "collision" in result.failed["./report.txt"]
         assert dest.written == {"outbox/report.txt": b"first"}
 
     async def test_exact_duplicate_source_is_idempotent(self) -> None:
-        source = _MemoryExecProvider()
+        source = _MemoryExecEnv()
         source.files = {"report.txt": b"data"}
-        dest = _MemoryExecProvider()
+        dest = _MemoryExecEnv()
 
-        result = await source.save_output_files(["report.txt", "report.txt"], "outbox", dest_env=dest)
+        result = await save_output_files(source, ["report.txt", "report.txt"], "outbox", dest=dest)
 
         assert result.failed == {}
         assert [saved.source_path for saved in result.saved] == ["report.txt"]

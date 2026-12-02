@@ -2140,8 +2140,8 @@ async def test_shared_docker_subagent_repairs_and_validates_absolute_outputs(
     )
 
     with (
-        patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-        patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+        patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+        patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
     ):
         mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -2157,7 +2157,7 @@ async def test_shared_docker_subagent_repairs_and_validates_absolute_outputs(
                 locked_parent.chmod(0o700)
                 return CommandResult(exit_code=0, stdout="", stderr="")
 
-            monkeypatch.setattr(parent_provider, "_run_command_unchecked", repair_access)
+            monkeypatch.setattr(parent_provider.exec_env, "run_command", repair_access)
             execution = subagent_tool.executor(SubAgentParams(task="produce outputs", input_files=[]))
             assert not isinstance(execution, ToolResult)
             result = await execution

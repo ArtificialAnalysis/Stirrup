@@ -54,7 +54,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider(timeout=300)
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -68,7 +68,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider()
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -85,7 +85,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider()
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -113,7 +113,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider(allowed_commands=[r"^echo", r"^python"])
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -149,7 +149,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider()
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -173,7 +173,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider()
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -214,7 +214,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider()
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ):
             async with provider as _:
@@ -248,7 +248,7 @@ class TestE2BCodeExecToolProvider:
         provider = E2BCodeExecToolProvider(create_gate=RecordingGate())
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(side_effect=fake_create),
         ):
             async with provider as _:
@@ -262,7 +262,7 @@ class TestE2BCodeExecToolProvider:
         assert provider._create_gate is None  # noqa: SLF001
 
         with patch(
-            "stirrup.tools.code_backends.e2b.AsyncSandbox.create",
+            "stirrup.exec_env.e2b.AsyncSandbox.create",
             new=AsyncMock(return_value=mock_sandbox),
         ) as mock_create:
             async with provider as _:

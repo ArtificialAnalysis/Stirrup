@@ -13,6 +13,7 @@ pytest.importorskip("docker")
 
 from docker.errors import APIError, ImageNotFound
 
+from stirrup.exec_env.docker import DockerExecEnv
 from stirrup.tools.code_backends.base import SHELL_TIMEOUT, CommandResult
 from stirrup.tools.code_backends.docker import (
     DEFAULT_WORKING_DIR,
@@ -47,7 +48,7 @@ class TestDockerCodeExecToolProvider:
     @pytest.fixture(autouse=True)
     def _isolate_image_prep_locks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Reset the class-level lock dict so tests don't inherit each other's state."""
-        monkeypatch.setattr(DockerCodeExecToolProvider, "_image_prep_locks", {})
+        monkeypatch.setattr(DockerExecEnv, "_image_prep_locks", {})
 
     async def test_from_image_and_lifecycle(self, mock_docker_client: MagicMock, tmp_path: Path) -> None:
         """Test factory method and container lifecycle."""
@@ -57,8 +58,8 @@ class TestDockerCodeExecToolProvider:
         )
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             # Make to_thread.run_sync execute the function directly
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
@@ -87,8 +88,8 @@ class TestDockerCodeExecToolProvider:
         mock_docker_client.containers.run.return_value.exec_run = MagicMock(return_value=mock_exec_result)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -121,8 +122,8 @@ class TestDockerCodeExecToolProvider:
         mock_docker_client.containers.run.return_value.exec_run = exec_run
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -151,8 +152,8 @@ class TestDockerCodeExecToolProvider:
             mock_docker_client.containers.run.return_value.exec_run = MagicMock(return_value=mock_exec_result)
 
             with (
-                patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-                patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+                patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+                patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
             ):
                 mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -177,8 +178,8 @@ class TestDockerCodeExecToolProvider:
         mock_docker_client.containers.run.return_value.exec_run = MagicMock(return_value=mock_exec_result)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -202,8 +203,8 @@ class TestDockerCodeExecToolProvider:
         mock_docker_client.containers.run.return_value.exec_run = MagicMock(return_value=mock_exec_result)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -231,8 +232,8 @@ class TestDockerCodeExecToolProvider:
         provider = DockerCodeExecToolProvider.from_image("python:3.12-slim", temp_base_dir=tmp_path)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -273,8 +274,8 @@ class TestDockerCodeExecToolProvider:
         source = DockerCodeExecToolProvider.from_image("python:3.12-slim", temp_base_dir=tmp_path)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -289,7 +290,7 @@ class TestDockerCodeExecToolProvider:
                     locked_parent.chmod(0o700)
                     return CommandResult(exit_code=0, stdout="", stderr="")
 
-                monkeypatch.setattr(source, "_run_command_unchecked", repair_access)
+                monkeypatch.setattr(source.exec_env, "run_command", repair_access)
                 if cross_environment:
                     destination = LocalCodeExecToolProvider(temp_base_dir=tmp_path)
                     async with destination:
@@ -314,8 +315,8 @@ class TestDockerCodeExecToolProvider:
         provider = DockerCodeExecToolProvider.from_image("python:3.12-slim", temp_base_dir=tmp_path)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -337,8 +338,8 @@ class TestDockerCodeExecToolProvider:
         provider = DockerCodeExecToolProvider.from_image("python:3.12-slim", temp_base_dir=tmp_path)
 
         with (
-            patch("stirrup.tools.code_backends.docker.docker.from_env", return_value=mock_docker_client),
-            patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread,
+            patch("stirrup.exec_env.docker.docker.from_env", return_value=mock_docker_client),
+            patch("stirrup.exec_env.docker.to_thread") as mock_to_thread,
         ):
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args) if not args else fn)
 
@@ -377,8 +378,8 @@ class TestDockerCodeExecToolProvider:
             side_effect=APIError("404 Client Error: pull access denied"),
         )
 
-        provider._client = mock_docker_client  # noqa: SLF001 — short-circuits docker.from_env
-        with patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread:
+        provider.exec_env._client = mock_docker_client  # noqa: SLF001  # ty: ignore[unresolved-attribute] — short-circuits docker.from_env
+        with patch("stirrup.exec_env.docker.to_thread") as mock_to_thread:
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args))
             image_name = await provider._prepare_image()  # noqa: SLF001
 
@@ -401,8 +402,8 @@ class TestDockerCodeExecToolProvider:
             side_effect=APIError("404 Client Error: pull access denied"),
         )
 
-        provider._client = mock_docker_client  # noqa: SLF001 — short-circuits docker.from_env
-        with patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread:
+        provider.exec_env._client = mock_docker_client  # noqa: SLF001  # ty: ignore[unresolved-attribute] — short-circuits docker.from_env
+        with patch("stirrup.exec_env.docker.to_thread") as mock_to_thread:
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args))
             with pytest.raises(RuntimeError, match="Failed to pull Docker image"):
                 await provider._prepare_image()  # noqa: SLF001
@@ -428,8 +429,8 @@ class TestDockerCodeExecToolProvider:
             side_effect=APIError("404 Client Error: pull access denied"),
         )
 
-        provider._client = mock_docker_client  # noqa: SLF001 — short-circuits docker.from_env
-        with patch("stirrup.tools.code_backends.docker.to_thread") as mock_to_thread:
+        provider.exec_env._client = mock_docker_client  # noqa: SLF001  # ty: ignore[unresolved-attribute] — short-circuits docker.from_env
+        with patch("stirrup.exec_env.docker.to_thread") as mock_to_thread:
             mock_to_thread.run_sync = AsyncMock(side_effect=lambda fn, *args: fn(*args))
             with pytest.raises(RuntimeError, match="Failed to pull Docker image"):
                 await provider._prepare_image()  # noqa: SLF001
@@ -437,9 +438,9 @@ class TestDockerCodeExecToolProvider:
     def test_image_prep_lock_is_shared_per_image_name(self) -> None:
         """Providers targeting the same image name must share the same lock,
         but distinct image names must get distinct locks."""
-        lock_a1 = DockerCodeExecToolProvider._get_image_lock("shared-name:tag")  # noqa: SLF001
-        lock_a2 = DockerCodeExecToolProvider._get_image_lock("shared-name:tag")  # noqa: SLF001
-        lock_b = DockerCodeExecToolProvider._get_image_lock("other-name:tag")  # noqa: SLF001
+        lock_a1 = DockerExecEnv._get_image_lock("shared-name:tag")  # noqa: SLF001
+        lock_a2 = DockerExecEnv._get_image_lock("shared-name:tag")  # noqa: SLF001
+        lock_b = DockerExecEnv._get_image_lock("other-name:tag")  # noqa: SLF001
 
         assert lock_a1 is lock_a2
         assert lock_a1 is not lock_b

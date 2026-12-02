@@ -444,7 +444,7 @@ class WebToolProvider(ToolProvider):
         agent = Agent(
             client=client,
             name="assistant",
-            tools=[LocalCodeExecToolProvider(), WebToolProvider(), CALCULATOR_TOOL],
+            tools=[ShellToolProvider(DockerExecEnv.from_image("python:3.12-slim")), WebToolProvider(), CALCULATOR_TOOL],
         )
 
         async with agent.session(output_dir="./output") as session:
