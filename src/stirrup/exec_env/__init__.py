@@ -16,6 +16,14 @@ from stirrup.exec_env.base import (
     UploadFilesResult,
 )
 from stirrup.exec_env.local import LocalExecEnv
+from stirrup.exec_env.process import (
+    ProcessExecEnv,
+    ProcessHandle,
+    ProcessOperationError,
+    ProcessOutput,
+    ProcessState,
+    ProcessStatus,
+)
 from stirrup.exec_env.transfer import save_output_files, upload_files
 
 __all__ = [
@@ -24,6 +32,12 @@ __all__ = [
     "ExecEnv",
     "LocalExecEnv",
     "OutputSourceRoot",
+    "ProcessExecEnv",
+    "ProcessHandle",
+    "ProcessOperationError",
+    "ProcessOutput",
+    "ProcessState",
+    "ProcessStatus",
     "SaveOutputFilesResult",
     "SavedFile",
     "UploadFilesResult",
