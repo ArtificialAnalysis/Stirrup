@@ -198,7 +198,7 @@ When using skills that require specific dependencies, create a Dockerfile:
 --8<-- "examples/skills/Dockerfile"
 ```
 
-Then pass it to `DockerCodeExecToolProvider.from_dockerfile()` as shown in the example above.
+Then pass `DockerExecEnv.from_dockerfile()` to `ShellToolProvider` as shown in the example above.
 
 ## Best Practices
 

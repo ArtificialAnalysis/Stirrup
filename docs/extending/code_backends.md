@@ -1,83 +1,168 @@
-# Custom Backends
+# Custom Execution Environments
 
-This guide covers implementing custom code execution backends.
+This guide covers implementing a custom execution environment: somewhere new for the agent's
+commands to run and files to live.
 
-## CodeExecToolProvider
+## ExecEnv
 
-All code execution backends extend [`CodeExecToolProvider`][stirrup.tools.code_backends.CodeExecToolProvider]. Key methods to implement:
+An execution environment implements the [`ExecEnv`][stirrup.exec_env.ExecEnv] protocol. It only
+runs commands and holds files; it has no tool schemas, allowlists or output formatting. Wrap it in
+[`ShellToolProvider`][stirrup.tools.shell.ShellToolProvider] to give the agent a `code_exec` tool,
+and everything built on the protocol (`view_image`, input file uploads, output saving, sub-agent
+file transfer) works with it unchanged.
+
+`ExecEnv` is a hybrid protocol. Subclass it explicitly and implement the abstract primitives:
 
 | Method | Purpose |
 |--------|---------|
-| `__aenter__` | Initialize environment and return `code_exec` tool |
-| `__aexit__` | Cleanup environment (temp files, connections) |
-| `run_command` | Execute a shell command and return `CommandResult` |
-| `read_file_bytes` | Read file content from execution environment |
-| `write_file_bytes` | Write file content to execution environment |
+| `__aenter__` | Start the environment and return `self` |
+| `__aexit__` | Stop the environment and release its resources |
+| `run_command` | Run a command and return a `CommandResult` |
+| `read_file_bytes` | Read a file from the environment |
+| `write_file_bytes` | Write a file to the environment, creating parent directories |
+| `file_exists` | Whether a path is an existing regular file |
+| `is_directory` | Whether a path is an existing directory |
+| `list_files` | List the files under a directory recursively, relative to it |
 
-The base class provides:
+The concrete methods are defaults that hold for an environment that is isolated from the host,
+has no host-visible filesystem and no absolute roots. Override them only when that isn't true:
 
-- `get_code_exec_tool()` - Returns the standard `code_exec` tool
-- `allowed_commands` - Optional regex patterns to restrict commands
-- File upload/download utilities
+| Method | Default | Override when |
+|--------|---------|---------------|
+| `isolated` | `True` | Commands can reach the host (return `False`; `ShellToolProvider` then guards absolute paths by default) |
+| `host_path` | `None` | The environment's files are on the host, such as a temp directory or a bind mount |
+| `output_source_roots` | `()` | The environment has absolute paths, such as a container working directory |
+| `resolve_output_source` | Returns the path | Files need preparation before reading, or symlinks could escape the root |
+| `output_destination_identity` | Lexical check | Destination symlinks can be resolved |
+
+File transfer is not part of the protocol. `upload_files` and `save_output_files` in
+`stirrup.exec_env` are free functions built on the primitives above, so a new environment gets
+them for free.
 
 ## Minimal Implementation
 
+Paths are POSIX paths inside the environment; relative paths are relative to its working
+directory. This sketch wraps a remote sandbox service. `RemoteClient` stands in for your
+provider's SDK.
+
 ```python
-from stirrup.tools.code_backends import (
-    CodeExecToolProvider,
-    CommandResult,
-    format_result,
-)
-from stirrup import Tool, ToolResult
+from typing import Self
+
+from stirrup.exec_env import DEFAULT_COMMAND_TIMEOUT, CommandResult, ExecEnv
 
 
-class SimpleExecProvider(CodeExecToolProvider):
-    """Simple execution in current directory."""
+class RemoteExecEnv(ExecEnv):
+    """Runs commands in a remote sandbox."""
 
-    async def __aenter__(self) -> Tool:
-        return self.get_code_exec_tool()
+    def __init__(self, *, default_timeout: float = DEFAULT_COMMAND_TIMEOUT) -> None:
+        self._default_timeout = default_timeout
+        self._client: RemoteClient | None = None
 
-    async def __aexit__(self, *args):
-        pass  # No cleanup needed
+    def _require_client(self) -> RemoteClient:
+        if self._client is None:
+            raise RuntimeError("RemoteExecEnv not started.")
+        return self._client
 
-    async def run_command(self, cmd: str, *, timeout: int = 300) -> CommandResult:
-        import asyncio
+    async def __aenter__(self) -> Self:
+        self._client = await RemoteClient.create()
+        return self
 
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        if self._client is not None:
+            await self._client.close()
+            self._client = None
+
+    async def run_command(
+        self,
+        cmd: str | list[str],
+        *,
+        timeout: float | None = None,
+        workdir: str | None = None,
+    ) -> CommandResult:
+        client = self._require_client()
+        timeout = timeout if timeout is not None else self._default_timeout
         try:
-            proc = await asyncio.create_subprocess_shell(
-                cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(),
-                timeout=timeout,
-            )
-
-            return CommandResult(
-                exit_code=proc.returncode or 0,
-                stdout=stdout.decode(),
-                stderr=stderr.decode(),
-            )
-
-        except asyncio.TimeoutError:
+            # A string runs through bash; a list is an argv and must run without a shell.
+            result = await client.run(cmd, timeout=timeout, cwd=workdir)
+        except TimeoutError:
             return CommandResult(
                 exit_code=1,
                 stdout="",
-                stderr="",
+                stderr=f"Command timed out after {timeout} seconds",
                 error_kind="timeout",
-                advice=f"Command timed out after {timeout} seconds",
             )
+        return CommandResult(exit_code=result.exit_code, stdout=result.stdout, stderr=result.stderr)
 
     async def read_file_bytes(self, path: str) -> bytes:
-        with open(path, "rb") as f:
-            return f.read()
+        return await self._require_client().read(path)  # raises FileNotFoundError if missing
 
     async def write_file_bytes(self, path: str, content: bytes) -> None:
-        with open(path, "wb") as f:
-            f.write(content)
+        await self._require_client().write(path, content, make_parents=True)
+
+    async def file_exists(self, path: str) -> bool:
+        return await self._require_client().is_file(path)
+
+    async def is_directory(self, path: str) -> bool:
+        return await self._require_client().is_dir(path)
+
+    async def list_files(self, path: str) -> list[str]:
+        if not await self.is_directory(path):
+            return []
+        return await self._require_client().list_recursive(path)
 ```
+
+Use it like any built-in environment:
+
+```python
+from stirrup import Agent
+from stirrup.tools import ShellToolProvider
+
+agent = Agent(client=client, name="assistant", tools=[ShellToolProvider(RemoteExecEnv())])
+
+# Or directly
+async with RemoteExecEnv() as env:
+    result = await env.run_command("python --version")
+```
+
+## Running Commands
+
+`run_command` receives either form:
+
+- A **string** runs through bash.
+- A **list** is an argument list and runs without a shell, so its arguments are passed literally.
+  `ShellToolProvider` sends a list when an allowlist is configured, so what the allowlist vetted
+  is exactly what runs. If your provider only accepts a command string, quote every argument
+  (`shlex.join`) so the shell has nothing left to expand; `E2BExecEnv` does this.
+
+Return a `CommandResult`. For failures that are not the command's own exit code, such as a
+timeout, set `error_kind` (and optionally `advice`); the `code_exec` tool reports them to the
+model. Raise `RuntimeError` if the environment is not started.
+
+The command allowlist, the absolute-path guard and the model-facing timeout are
+`ShellToolProvider` options, not part of the environment:
+
+```python
+provider = ShellToolProvider(
+    RemoteExecEnv(),
+    allowed_commands=[
+        r"python.*",           # Allow Python commands
+        r"pip install.*",      # Allow pip install
+        r"ls.*",               # Allow ls
+        r"cat.*",              # Allow cat
+    ],
+)
+```
+
+## Host-Backed Environments
+
+If the environment's files live in a directory on the host (like `LocalExecEnv`'s temp directory,
+or `DockerExecEnv`'s bind mount), override `host_path` to return the host path backing a path in
+the environment, and raise `ValueError` for paths that escape it. Transfers then copy on the host
+and keep file modes, instead of going through `read_file_bytes` / `write_file_bytes`.
+
+If commands run on the host rather than in a sandbox, also override `isolated` to return
+`False`. `ShellToolProvider` then turns on its absolute-path guard by default, and the Agent warns
+that the environment can access your local filesystem.
 
 ## Output Paths
 
@@ -87,62 +172,60 @@ instead of both becoming `report.txt`. Traversal and destination collisions are
 reported in `SaveOutputFilesResult.failed`; within a single call, a file already
 written by an earlier requested output is never silently overwritten by a later
 one (the first requested output wins). Absolute source paths are accepted only
-when they are beneath a backend-declared root; unmatched absolute paths are
+when they are beneath an environment-declared root; unmatched absolute paths are
 rejected rather than flattened to a basename. Source paths use POSIX semantics,
 since execution environments are Linux. Host output collection supports macOS
 and Linux; Windows hosts are not supported.
 
-All built-in backends copy outputs and leave sources in the execution
-environment. Local and Docker capture requested sources before writing any
-destination and replace completed destination files atomically. In each
-`SavedFile`, `output_path` is a concrete `Path` for a local destination and a
+All built-in environments copy outputs and leave sources in the execution
+environment. Host-backed environments (Local and Docker) capture requested sources
+before writing any destination and replace completed destination files atomically.
+In each `SavedFile`, `output_path` is a concrete `Path` for a local destination and a
 `PurePosixPath` for a path inside another execution environment.
 
-Custom backends with absolute sandbox paths should override
+Environments with absolute paths should override
 `output_source_roots()` to return `OutputSourceRoot` entries so paths beneath a
-known sandbox root can be preserved relative to that root. When a root is a
+known root can be preserved relative to that root. When a root is a
 directory on the host filesystem, set its `host_path` to enable canonical
 (symlink-aware) matching — for example accepting `/tmp/...` spellings of a
 `/private/tmp/...` root on macOS. Roots must be absolute paths.
 
-If backend metadata exposes symlink targets, override `resolve_output_source()`
+If the environment's metadata exposes symlink targets, override `resolve_output_source()`
 to inspect every source path component, ensure every resolved target stays
 inside an execution root before the output is read, and return the resolved
 path to read.
 
-Backends that support cross-environment transfers should override
-`output_destination_identity()` when they can resolve destination symlinks.
+Environments that can resolve destination symlinks should override
+`output_destination_identity()` for cross-environment transfers.
 The method must reject destinations outside `output_root` and return the
 canonical identity used for duplicate detection. Hard-link and concurrent
 filesystem-mutation detection are intentionally outside this contract.
 
-## Command Allowlist
+## Background Processes (Optional)
 
-Restrict what commands can be executed:
+[`ProcessExecEnv`][stirrup.exec_env.process.ProcessExecEnv] extends `ExecEnv` with background
+processes: `start_process`, `process_state`, `read_process_output` and `terminate_process`. It is
+opt-in; implement it only if your environment can run commands that outlive the call. Stirrup
+currently defines the contract only: none of the built-in environments or tool providers use it
+yet. See its docstrings for the contract (combined output stream, bounded retention, termination
+on exit, and `ProcessOperationError` for a failed operation on a healthy environment).
 
-```python
-provider = MyCodeExecProvider(
-    allowed_commands=[
-        r"python.*",           # Allow Python commands
-        r"pip install.*",      # Allow pip install
-        r"ls.*",               # Allow ls
-        r"cat.*",              # Allow cat
-    ]
-)
-```
+## Migrating from CodeExecToolProvider
 
-The base class handles parsing and validation. Call
-`self._prepare_command(cmd)` at the top of `run_command`; it returns
-`(argv, rejection)`:
+Custom backends used to subclass `CodeExecToolProvider`, which was both the environment and the
+tool. `CodeExecToolProvider` is now a deprecated alias of `ExecEnvToolProvider` (the protocol for
+tool providers whose tools act on one environment), so existing subclasses no longer work.
+To migrate:
 
-- If `rejection` is set, return it.
-- If `argv` is set, execute it directly, without a shell.
-- If both are `None` (no allowlist configured), run `cmd` through a shell as
-  usual.
-
-See `LocalCodeExecToolProvider.run_command` for an example.
+1. Subclass `ExecEnv` instead, and keep your `run_command`, `read_file_bytes` and
+   `write_file_bytes`. Add `file_exists`, `is_directory` and `list_files`, and make
+   `__aenter__` return `self` rather than a tool.
+2. Accept `cmd: str | list[str]` and `workdir` in `run_command`. Drop the `self._prepare_command(cmd)`
+   call: the allowlist now lives in `ShellToolProvider`, which passes an argument list once a command is
+   allowed.
+3. Pass the environment to `ShellToolProvider`, with `allowed_commands` there.
 
 ## Next Steps
 
-- [Code Execution Guide](../guides/code-execution.md) - Using built-in backends
+- [Code Execution Guide](../guides/code-execution.md) - Using the built-in environments
 - [Custom Tools](tools.md) - Advanced tool patterns

@@ -143,9 +143,9 @@ Stirrup includes several ToolProviders:
 
 | Provider | Tools Provided | Description |
 |----------|----------------|-------------|
-| `LocalCodeExecToolProvider` | `code_exec` | Local temp directory execution |
-| `DockerCodeExecToolProvider` | `code_exec` | Docker container execution |
-| `E2BCodeExecToolProvider` | `code_exec` | E2B cloud sandbox |
+| `ShellToolProvider(LocalExecEnv())` | `code_exec` | Local temp directory execution |
+| `ShellToolProvider(DockerExecEnv.from_image(...))` | `code_exec` | Docker container execution |
+| `ShellToolProvider(E2BExecEnv(...))` | `code_exec` | E2B cloud sandbox |
 | `WebToolProvider` | `web_fetch`, `web_search` | Web tools with isolated fetch transport and state, plus safe cleanup |
 | `ViewImageToolProvider` | `view_image` | View images from exec env |
 | `MCPToolProvider` | varies | MCP server tools |
@@ -201,4 +201,4 @@ class RobustProvider:
 
 - [Code Execution](code-execution.md) - Execution backend providers
 - [MCP Integration](mcp.md) - MCP server provider
-- [Extending Backends](../extending/code_backends.md) - Custom execution backends
+- [Custom Execution Environments](../extending/code_backends.md) - Implementing your own `ExecEnv`

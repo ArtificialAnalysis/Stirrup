@@ -15,7 +15,8 @@ import asyncio
 
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools.code_backends.local import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools.shell import ShellToolProvider
 
 
 # --8<-- [start:main]
@@ -29,10 +30,11 @@ async def main() -> None:
         context_window_tokens=1_000_000,
     )
 
-    # Choose your backend:
-    code_exec_tool_provider = LocalCodeExecToolProvider()  # Local
-    # code_exec_tool_provider = DockerCodeExecToolProvider.from_image("python:3.12-slim")  # Docker
-    # code_exec_tool_provider = E2BCodeExecToolProvider()  # E2B (requires E2B_API_KEY)
+    # Choose your execution environment:
+    exec_env = LocalExecEnv()  # Local
+    # exec_env = DockerExecEnv.from_image("python:3.12-slim")  # Docker (from stirrup.exec_env.docker)
+    # exec_env = E2BExecEnv()  # E2B, requires E2B_API_KEY (from stirrup.exec_env.e2b)
+    code_exec_tool_provider = ShellToolProvider(exec_env)
 
     agent = Agent(
         client=client,

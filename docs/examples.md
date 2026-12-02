@@ -29,10 +29,12 @@ Execute code in isolated environments with multiple backend options.
 --8<-- "examples/code_executor/code_executor.py"
 ```
 
-!!! note "Backend Options"
-    - **Local**: `LocalCodeExecToolProvider()` - runs in temp directory
-    - **Docker**: `DockerCodeExecToolProvider.from_image("python:3.12-slim")` - requires Docker
-    - **E2B**: `E2BCodeExecToolProvider()` - requires `E2B_API_KEY`
+!!! note "Execution Environment Options"
+    Pass one of these to `ShellToolProvider`:
+
+    - **Local**: `LocalExecEnv()` - runs in temp directory
+    - **Docker**: `DockerExecEnv.from_image("python:3.12-slim")` - requires Docker
+    - **E2B**: `E2BExecEnv()` - requires `E2B_API_KEY`
 
 ## MCP Integration
 
@@ -74,7 +76,7 @@ Use one agent as a tool for another. This example shows a supervisor agent coord
 ```
 
 !!! warning "File Transfer Requirement"
-    If a sub-agent has a code execution environment and produces files, the parent agent **must** also have a `CodeExecToolProvider` to receive those files.
+    If a sub-agent has a code execution environment and produces files, the parent agent **must** also have a code execution tool provider (such as `ShellToolProvider`) to receive those files.
 
 ## OpenAI-Compatible APIs
 

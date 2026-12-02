@@ -168,10 +168,10 @@ See [LiteLLM Example](https://stirrup.artificialanalysis.ai/examples/#litellm-mu
 
 When you create an `Agent` without specifying tools, it uses `default_tools()`:
 
-| Tool Provider               | Tools Provided            | Description                                                  |
-| --------------------------- | ------------------------- | ------------------------------------------------------------ |
-| `LocalCodeExecToolProvider` | `code_exec`               | Execute shell commands in an isolated temp directory         |
-| `WebToolProvider`           | `web_fetch`, `web_search` | Fetch web pages and search (search requires `BRAVE_API_KEY`) |
+| Tool Provider                       | Tools Provided            | Description                                                  |
+| ----------------------------------- | ------------------------- | ------------------------------------------------------------ |
+| `ShellToolProvider(LocalExecEnv())` | `code_exec`               | Execute shell commands in a fresh local temp directory       |
+| `WebToolProvider`                   | `web_fetch`, `web_search` | Fetch web pages and search (search requires `BRAVE_API_KEY`) |
 
 Each call returns fresh provider instances. Provider instances hold per-session state (a temp
 directory, an HTTP client), so concurrent sessions must not share them.

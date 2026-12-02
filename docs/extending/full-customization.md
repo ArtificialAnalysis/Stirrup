@@ -33,8 +33,9 @@ from stirrup.tools import default_tools
 src/stirrup/
 ├── clients/          # LLM client implementations
 ├── core/             # Agent class, models, exceptions
-├── tools/            # Tool implementations
-│   └── code_backends/  # Code execution backends
+├── exec_env/         # Execution environments (local, Docker, E2B)
+├── tools/            # Tool implementations (shell.py: the code_exec tool)
+│   └── code_backends/  # Deprecated code execution providers
 ├── utils/            # Logging and text utilities
 └── prompts/          # System prompt templates
 ```
@@ -46,10 +47,10 @@ src/stirrup/
 | `clients/` | Custom LLM providers or API modifications |
 | `core/agent.py` | Agent loop behavior changes |
 | `tools/` | New tools or modifying existing ones |
-| `tools/code_backends/` | Custom execution environments |
+| `exec_env/` | Custom execution environments |
 
 ## Next Steps
 
 - [Custom Clients](clients.md) - Implementing LLM client protocol
 - [Custom Tools](tools.md) - Advanced tool patterns
-- [Custom Backends](code_backends.md) - Execution environment customization
+- [Custom Execution Environments](code_backends.md) - Execution environment customization
