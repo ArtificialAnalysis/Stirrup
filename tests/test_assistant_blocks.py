@@ -239,6 +239,35 @@ def test_opaque_block_rejected_on_openai_replay() -> None:
         to_openai_messages([msg])
 
 
+def test_reasoning_detail_opaque_block_rejected_unless_allowed() -> None:
+    # Only the Chat Completions client opts in; LiteLLM and other callers still fail loudly.
+    msg = AssistantMessage(
+        blocks=[
+            OpaqueBlock(data='{"type": "reasoning.encrypted", "data": "enc"}'),
+            TextBlock(text="answer"),
+        ]
+    )
+    with pytest.raises(NotImplementedError, match="OpaqueBlock"):
+        to_openai_messages([msg])
+    with pytest.raises(NotImplementedError, match="OpaqueBlock"):
+        to_openai_messages([msg], allow_tool_call_signatures=True)
+    [out] = to_openai_messages([msg], allow_reasoning_details=True)
+    assert out["reasoning_details"] == [{"type": "reasoning.encrypted", "data": "enc"}]
+
+
+def test_non_reasoning_opaque_block_rejected_even_when_details_allowed() -> None:
+    msg = AssistantMessage(blocks=[OpaqueBlock(data=OPAQUE_PAYLOAD), TextBlock(text="answer")])
+    with pytest.raises(NotImplementedError, match="OpaqueBlock"):
+        to_openai_messages([msg], allow_reasoning_details=True)
+
+
+def test_reasoning_content_still_sent_without_details() -> None:
+    msg = AssistantMessage(blocks=[ReasoningBlock(content="thinking"), TextBlock(text="answer")])
+    [out] = to_openai_messages([msg], allow_reasoning_details=True)
+    assert out["reasoning_content"] == "thinking"
+    assert "reasoning_details" not in out
+
+
 def test_opaque_block_rejected_on_responses_replay() -> None:
     msg = AssistantMessage(
         blocks=[

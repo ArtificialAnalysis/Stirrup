@@ -5,6 +5,7 @@ to the OpenAI API format. Since LiteLLM and the OpenAI SDK use identical
 formats, these utilities are shared between both client implementations.
 """
 
+import json
 from collections.abc import Sequence
 from typing import Any, assert_never
 
@@ -145,13 +146,33 @@ def _assistant_content(blocks: Sequence[AssistantBlock]) -> Content:
     return joined_text(blocks) or ""
 
 
+def reasoning_detail_payload(block: OpaqueBlock) -> dict[str, Any] | None:
+    """The OpenRouter ``reasoning_details`` entry an opaque block carries, else None.
+
+    OpenRouter returns reasoning as typed entries (``reasoning.text``,
+    ``reasoning.summary``, ``reasoning.encrypted``) that must be sent back verbatim,
+    in order, for providers to continue their reasoning across tool calls. The
+    Chat Completions client keeps each entry as an ``OpaqueBlock`` holding its JSON.
+    """
+    try:
+        payload = json.loads(block.data)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(payload, dict) and str(payload.get("type", "")).startswith("reasoning."):
+        return payload
+    return None
+
+
 def _validate_chat_assistant_blocks(
     blocks: Sequence[AssistantBlock],
     *,
     allow_tool_call_signatures: bool,
+    allow_reasoning_details: bool,
 ) -> None:
     for block in blocks:
         match block:
+            case OpaqueBlock() if allow_reasoning_details and reasoning_detail_payload(block) is not None:
+                pass
             case TextBlock(signature=None) | ReasoningBlock() | SignedReasoningBlock() | RedactedReasoningBlock():
                 pass
             case ToolCall(has_provider_tool_call_id=True, signature=None):
@@ -180,6 +201,7 @@ def to_openai_messages(
     msgs: list[ChatMessage],
     *,
     allow_tool_call_signatures: bool = False,
+    allow_reasoning_details: bool = False,
 ) -> list[dict[str, Any]]:
     """Convert ChatMessage list to OpenAI-compatible message dictionaries.
 
@@ -189,6 +211,12 @@ def to_openai_messages(
 
     Args:
         msgs: List of ChatMessage objects (System, User, Assistant, or Tool messages).
+        allow_tool_call_signatures: Pass back tool-call signatures as
+            ``provider_specific_fields.thought_signature`` (LiteLLM).
+        allow_reasoning_details: Pass back OpenRouter ``reasoning_details`` entries
+            held in ``OpaqueBlock``s, verbatim and in order. When an assistant message
+            carries them, they replace ``reasoning_content``, which would repeat
+            their text.
 
     Returns:
         List of message dictionaries ready for the OpenAI API.
@@ -206,6 +234,7 @@ def to_openai_messages(
             _validate_chat_assistant_blocks(
                 m.blocks,
                 allow_tool_call_signatures=allow_tool_call_signatures,
+                allow_reasoning_details=allow_reasoning_details,
             )
             # Note: message metadata is deliberately NOT sent on the wire — it is
             # integrator/user state, opaque to the framework.
@@ -218,8 +247,15 @@ def to_openai_messages(
                     continue
                 if block.content is not None:
                     reasoning_parts.append(block.content)
+            reasoning_details = [
+                payload
+                for block in m.blocks
+                if isinstance(block, OpaqueBlock) and (payload := reasoning_detail_payload(block)) is not None
+            ]
             reasoning_content = "".join(reasoning_parts)
-            if reasoning_content:
+            if reasoning_details:
+                msg["reasoning_details"] = reasoning_details
+            elif reasoning_content:
                 msg["reasoning_content"] = reasoning_content
 
             # Signed passback is per-block: one thinking entry per signed block,
