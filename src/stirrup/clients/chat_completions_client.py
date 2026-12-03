@@ -7,6 +7,7 @@ Ollama, Azure OpenAI, local models).
 This is the default client for Stirrup.
 """
 
+import json
 import logging
 import os
 from time import perf_counter
@@ -21,6 +22,7 @@ from stirrup.core.models import (
     AssistantMessage,
     ChatMessage,
     LLMClient,
+    OpaqueBlock,
     ReasoningBlock,
     TextBlock,
     TokenUsage,
@@ -155,7 +157,7 @@ class ChatCompletionsClient(LLMClient):
         # Build request kwargs
         request_kwargs: dict[str, Any] = {
             "model": self._model,
-            "messages": to_openai_messages(messages),
+            "messages": to_openai_messages(messages, allow_reasoning_details=True),
             "max_completion_tokens": self._max_tokens,
             **self._kwargs,
         }
@@ -197,10 +199,18 @@ class ChatCompletionsClient(LLMClient):
         # so blocks are built in canonical channel order: reasoning → text → tool calls.
         blocks: list[AssistantBlock] = []
 
-        # Parse reasoning content (for reasoning models with extended thinking)
-        reasoning_content = getattr(msg, "reasoning_content", None)
+        # Parse reasoning content (for reasoning models with extended thinking).
+        # OpenAI-compatible servers name it ``reasoning_content`` (vLLM, DeepSeek)
+        # or ``reasoning`` (OpenRouter).
+        reasoning_content = getattr(msg, "reasoning_content", None) or getattr(msg, "reasoning", None)
         if reasoning_content:
             blocks.append(ReasoningBlock(content=reasoning_content))
+
+        # OpenRouter also returns ``reasoning_details``: typed entries that carry the
+        # signatures and encrypted reasoning providers need back on the next turn.
+        # Each is kept verbatim as an OpaqueBlock and re-sent in order.
+        reasoning_details = (getattr(msg, "model_extra", None) or {}).get("reasoning_details") or []
+        blocks.extend(OpaqueBlock(data=json.dumps(detail)) for detail in reasoning_details)
 
         if msg.content:
             blocks.append(TextBlock(text=msg.content))
