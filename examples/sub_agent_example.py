@@ -10,8 +10,9 @@ import asyncio
 
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider, WebToolProvider
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools import ShellToolProvider, WebToolProvider
 
 
 async def main() -> None:
@@ -29,7 +30,7 @@ async def main() -> None:
     research_agent = Agent(
         client=client,
         name="research_sub_agent",
-        tools=[WebToolProvider(), LocalCodeExecToolProvider()],
+        tools=[WebToolProvider(), ShellToolProvider(LocalExecEnv())],
         max_turns=5,
         system_prompt=(
             "You are a research agent. When asked to complete research, save it all to a markdown file "
@@ -48,7 +49,7 @@ async def main() -> None:
     report_writing_agent = Agent(
         client=client,
         name="report_writing_sub_agent",
-        tools=[DockerCodeExecToolProvider.from_image("ghcr.io/astral-sh/uv:python3.13-bookworm-slim")],
+        tools=[ShellToolProvider(DockerExecEnv.from_image("ghcr.io/astral-sh/uv:python3.13-bookworm-slim"))],
         max_turns=6,
     )
 
@@ -60,7 +61,7 @@ async def main() -> None:
     supervisor_agent = Agent(
         client=client,
         name="supervisor_agent",
-        tools=[research_subagent_tool, report_writing_subagent_tool, LocalCodeExecToolProvider()],
+        tools=[research_subagent_tool, report_writing_subagent_tool, ShellToolProvider(LocalExecEnv())],
         max_turns=6,
     )
 

@@ -45,18 +45,14 @@ from stirrup.core.models import (
     joined_text,
     tool_call_blocks,
 )
+from stirrup.exec_env.base import ExecEnv, SavedFile, SaveOutputFilesResult, _safe_output_relative_path
+from stirrup.exec_env.transfer import save_output_files, upload_files
 from stirrup.prompts import MESSAGE_SUMMARIZER, MESSAGE_SUMMARIZER_BRIDGE_TEMPLATE, MESSAGE_SUMMARIZER_TEXT_ONLY
 from stirrup.skills import SkillMetadata, format_skills_section, load_skills_metadata
 from stirrup.tools import default_tools
-from stirrup.tools.code_backends.base import (
-    CodeExecToolProvider,
-    SavedFile,
-    SaveOutputFilesResult,
-    _safe_output_relative_path,
-)
-from stirrup.tools.code_backends.local import LocalCodeExecToolProvider
 from stirrup.tools.finish import SIMPLE_FINISH_TOOL
 from stirrup.tools.finish import FinishParams as SimpleFinishParams
+from stirrup.tools.shell import ExecEnvToolProvider
 from stirrup.utils.logging import AgentLogger, AgentLoggerBase
 
 _PARENT_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar("parent_depth", default=0)
@@ -85,9 +81,10 @@ class SessionState:
     """
 
     exit_stack: AsyncExitStack
-    exec_env: CodeExecToolProvider | None = None
+    exec_env: ExecEnv | None = None
+    exec_env_provider: ExecEnvToolProvider | None = None  # The provider whose tools act on exec_env
     output_dir: str | None = None  # String path (contextual: local for root, in parent env for subagent)
-    parent_exec_env: CodeExecToolProvider | None = None
+    parent_exec_env: ExecEnv | None = None
     depth: int = 0
     exec_env_owned: bool = True  # Whether this session owns (and should cleanup) the exec_env
     uploaded_file_paths: list[str] = field(default_factory=list)  # Paths of files uploaded to exec_env
@@ -554,7 +551,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                         - File paths (str or Path)
                         - Directory paths (uploaded recursively)
                         - Glob patterns (e.g., "data/*.csv", "**/*.py")
-                        Raises ValueError if no CodeExecToolProvider is configured
+                        Raises ValueError if no exec env tool provider is configured
                         or if a glob pattern matches no files.
             skills_dir: Directory containing skill definitions to load and make available
                        to the agent. Skills are uploaded to the execution environment
@@ -661,12 +658,12 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         # Collect all tools including from sub-agents
         all_tools = self._collect_all_tools()
 
-        # Check for LocalCodeExecToolProvider (security risk) - only in top-level agent
+        # Check for an exec env that is not isolated from the host (security risk) - only in top-level agent
         for tool in self._tools:
-            if isinstance(tool, LocalCodeExecToolProvider):
+            if isinstance(tool, ExecEnvToolProvider) and not tool.exec_env.isolated:
                 warnings.append(
-                    "LocalCodeExecToolProvider can access your local filesystem. "
-                    "Consider using DockerCodeExecToolProvider or E2BCodeExecToolProvider for sandboxed execution.",
+                    f"{type(tool).__name__} ({type(tool.exec_env).__name__}) can access your local filesystem. "
+                    "Consider using DockerExecEnv or E2BExecEnv for sandboxed execution.",
                 )
                 break
 
@@ -676,9 +673,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         for default_tool in default_tools():
             default_type = type(default_tool)
 
-            # Special case: For code exec providers, check if ANY CodeExecToolProvider is present
-            if isinstance(default_tool, CodeExecToolProvider):
-                found = any(isinstance(t, CodeExecToolProvider) for t in all_tools)
+            # Special case: For exec env providers, check if ANY ExecEnvToolProvider is present
+            if isinstance(default_tool, ExecEnvToolProvider):
+                found = any(isinstance(t, ExecEnvToolProvider) for t in all_tools)
             else:
                 found = any(isinstance(t, default_type) for t in all_tools)
 
@@ -781,7 +778,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         agents_missing: list[str] = []
 
         # Check if this agent has a code execution tool
-        has_code_exec = any(isinstance(t, CodeExecToolProvider) for t in self._tools)
+        has_code_exec = any(isinstance(t, ExecEnvToolProvider) for t in self._tools)
         if not has_code_exec:
             agents_missing.append(self._name)
 
@@ -810,7 +807,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
             ValueError: If a subagent has code exec but this parent doesn't.
 
         """
-        parent_has_code_exec = any(isinstance(t, CodeExecToolProvider) for t in self._tools)
+        parent_has_code_exec = any(isinstance(t, ExecEnvToolProvider) for t in self._tools)
 
         for tool in self._tools:
             if isinstance(tool, Tool) and hasattr(tool, "executor"):
@@ -822,7 +819,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                             if isinstance(cell_contents, Agent):
                                 subagent = cell_contents
                                 subagent_has_code_exec = any(
-                                    isinstance(t, CodeExecToolProvider)
+                                    isinstance(t, ExecEnvToolProvider)
                                     for t in subagent._tools  # noqa: SLF001
                                 )
 
@@ -867,7 +864,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
 
         try:
             # === TWO-PASS TOOL INITIALIZATION ===
-            # First pass initializes CodeExecToolProvider so that dependent tools
+            # First pass initializes the ExecEnvToolProvider so that dependent tools
             # (like ViewImageToolProvider) can access state.exec_env in second pass.
             active_tools: list[Tool] = []
 
@@ -879,45 +876,47 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                 and parent_state.exec_env is not None
             )
 
+            # At most one provider owns (or, when sharing, borrows) the exec env.
+            exec_env_providers = [t for t in self._tools if isinstance(t, ExecEnvToolProvider)]
+            if len(exec_env_providers) > 1:
+                raise ValueError(
+                    "Agent can only have one exec env tool provider (such as ShellToolProvider), "
+                    f"found {len(exec_env_providers)}: {[type(p).__name__ for p in exec_env_providers]}"
+                )
+
+            provider: ExecEnvToolProvider | None = None
             if should_share_exec_env:
-                # SHARED EXEC ENV: Use parent's exec_env directly, don't create new one
-                state.exec_env = parent_state.exec_env  # type: ignore[union-attr]
+                # SHARED EXEC ENV: bind this agent's own provider, or else the parent's, to the
+                # parent's already-entered env. A bound provider never enters or exits the env.
+                shared_env = parent_state.exec_env  # type: ignore[union-attr]
+                template = exec_env_providers[0] if exec_env_providers else parent_state.exec_env_provider  # type: ignore[union-attr]
+                if shared_env is None or template is None:
+                    raise RuntimeError("Expected the parent's exec_env and its provider to be set")
+                provider = template.bind(shared_env)
                 state.exec_env_owned = False
                 logger.debug(
-                    "[%s __aenter__] Sharing parent's exec_env: %s (temp_dir=%s)",
+                    "[%s __aenter__] Sharing parent's exec_env: %s via %s",
                     self._name,
-                    type(state.exec_env).__name__,
-                    getattr(state.exec_env, "_temp_dir", "N/A"),
+                    type(shared_env).__name__,
+                    type(provider).__name__,
                 )
-                # Skip CodeExecToolProvider initialization but still need to add code exec tool
-                # Create the tool from the shared exec_env using get_code_exec_tool()
-                # (the exec_env is already entered by parent, so we just create the tool wrapper)
-                if state.exec_env is None:
-                    raise RuntimeError("Expected shared exec_env to be set, but it is None")
-                code_exec_tool = state.exec_env.get_code_exec_tool()
-                active_tools.append(code_exec_tool)
-            else:
-                # OWNED EXEC ENV: Initialize our own CodeExecToolProvider (at most one allowed)
-                code_exec_providers = [t for t in self._tools if isinstance(t, CodeExecToolProvider)]
-                if len(code_exec_providers) > 1:
-                    raise ValueError(
-                        f"Agent can only have one CodeExecToolProvider, found {len(code_exec_providers)}: "
-                        f"{[type(p).__name__ for p in code_exec_providers]}"
-                    )
+            elif exec_env_providers:
+                # OWNED EXEC ENV: the provider enters (and later exits) its env.
+                provider = exec_env_providers[0]
+                state.exec_env_owned = True
 
-                if code_exec_providers:
-                    provider = code_exec_providers[0]
-                    result = await exit_stack.enter_async_context(provider)
-                    if isinstance(result, list):
-                        active_tools.extend(result)
-                    else:
-                        active_tools.append(result)
-                    state.exec_env = provider
-                    state.exec_env_owned = True
+            if provider is not None:
+                result = await exit_stack.enter_async_context(provider)
+                if isinstance(result, list):
+                    active_tools.extend(result)
+                else:
+                    active_tools.append(result)
+                state.exec_env = provider.exec_env
+                state.exec_env_provider = provider
 
             # Second pass: Initialize remaining ToolProviders and static Tools
             for tool in self._tools:
-                if isinstance(tool, CodeExecToolProvider):
+                if isinstance(tool, ExecEnvToolProvider):
                     continue  # Already processed in first pass
 
                 if isinstance(tool, ToolProvider):
@@ -953,7 +952,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
             # Upload input files to exec_env if specified
             if self._pending_input_files:
                 if not state.exec_env:
-                    raise ValueError("input_files specified but no CodeExecToolProvider configured")
+                    raise ValueError(
+                        "input_files specified but no exec env tool provider (such as ShellToolProvider) configured"
+                    )
 
                 logger.debug(
                     "[%s __aenter__] Uploading input files: %s, depth=%d, parent_exec_env=%s, parent_exec_env._temp_dir=%s, exec_env_owned=%s",
@@ -984,10 +985,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                     else:
                         # SEPARATE EXEC ENV: Read files from parent's exec env, write to subagent's exec env
                         # input_files are paths within the parent's environment
-                        result = await state.exec_env.upload_files(
-                            *input_files,
-                            source_env=state.parent_exec_env,
-                        )
+                        result = await upload_files(state.exec_env, *input_files, source=state.parent_exec_env)
                         logger.debug(
                             "[%s __aenter__] Upload result: uploaded=%s, failed=%s",
                             self._name,
@@ -1000,7 +998,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                 else:
                     # ROOT AGENT: Read files from local filesystem
                     resolved = self._resolve_input_files(self._pending_input_files)
-                    result = await state.exec_env.upload_files(*resolved)
+                    result = await upload_files(state.exec_env, *resolved)
                     logger.debug(
                         "[%s __aenter__] Upload result: uploaded=%s, failed=%s",
                         self._name,
@@ -1018,7 +1016,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                 if skills_path.exists() and skills_path.is_dir():
                     if state.exec_env:
                         logger.debug("[%s __aenter__] Uploading skills directory: %s", self._name, skills_path)
-                        await state.exec_env.upload_files(skills_path, dest_dir="skills")
+                        await upload_files(state.exec_env, skills_path, dest_dir="skills")
                     # Load skills metadata (even if no exec_env, for system prompt)
                     state.skills_metadata = load_skills_metadata(skills_path)
                     logger.debug("[%s __aenter__] Loaded %d skills", self._name, len(state.skills_metadata))
@@ -1030,7 +1028,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                 # Transfer skills directory from parent's exec_env to sub-agent's exec_env
                 # (only if we have a separate exec_env)
                 if state.exec_env and parent_state.exec_env and state.exec_env_owned:
-                    await state.exec_env.upload_files("skills", source_env=parent_state.exec_env)
+                    await upload_files(state.exec_env, "skills", source=parent_state.exec_env)
 
             # Configure and enter logger context
             self._logger.name = self._name
@@ -1090,7 +1088,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
             if should_cache:
                 cache_manager = CacheManager(clear_on_success=self._clear_cache_on_success)
 
-                exec_env_dir = state.exec_env.temp_dir if state.exec_env else None
+                exec_env_dir = state.exec_env.host_path(".") if state.exec_env else None
 
                 # Explicit checks to keep type checker happy - should_cache condition guarantees these
                 if self._current_task_hash is None or self._current_run_state is None:
@@ -1123,7 +1121,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                             paths,
                             output_path,
                         )
-                        result = await state.exec_env.save_output_files(paths, output_path, dest_env=None)
+                        result = await save_output_files(state.exec_env, paths, output_path)
                         state.output_files_result = result
                         logger.debug(
                             "[%s] ROOT AGENT: Saved %d file(s), failed %d",
@@ -1179,8 +1177,8 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                                 paths,
                                 state.output_dir,
                             )
-                            result = await state.exec_env.save_output_files(
-                                paths, state.output_dir, dest_env=state.parent_exec_env
+                            result = await save_output_files(
+                                state.exec_env, paths, state.output_dir, dest=state.parent_exec_env
                             )
                             state.output_files_result = result
                             logger.debug(
@@ -1549,8 +1547,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
             cached = cache_manager.load_state(task_hash)
             if cached:
                 # Restore files to exec env
-                if state.exec_env and state.exec_env.temp_dir:
-                    cache_manager.restore_files(task_hash, state.exec_env.temp_dir)
+                exec_env_dir = state.exec_env.host_path(".") if state.exec_env else None
+                if exec_env_dir:
+                    cache_manager.restore_files(task_hash, exec_env_dir)
 
                 # Restore state
                 msgs = cached.msgs

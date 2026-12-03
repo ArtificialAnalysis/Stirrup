@@ -10,7 +10,7 @@ The standard set of tool providers included with every agent (unless overridden)
 from stirrup.tools import default_tools
 
 # default_tools() returns a fresh list containing:
-# - LocalCodeExecToolProvider() → provides "code_exec" tool
+# - ShellToolProvider(LocalExecEnv()) → provides "code_exec" tool
 # - WebToolProvider() → provides "web_fetch" and "web_search" tools
 ```
 
@@ -29,7 +29,7 @@ Simple tools that don't require lifecycle management:
 Tool providers for lifecycle-managed tools:
 
 - [Web Tools](web.md) - `WebToolProvider` for web fetch and search
-- [Code Execution](code_backends.md) - `LocalCodeExecToolProvider`, `DockerCodeExecToolProvider`, `E2BCodeExecToolProvider`
+- [Code Execution](code_backends.md) - `ShellToolProvider` and the `ExecEnv` implementations `LocalExecEnv`, `DockerExecEnv`, `E2BExecEnv`
 - [Browser Use](browser-use.md) - `BrowserUseToolProvider` for browser automation
 - [MCP](mcp.md) - `MCPToolProvider` for MCP server integration
 - [View Image](view-image.md) - `ViewImageToolProvider` for viewing images

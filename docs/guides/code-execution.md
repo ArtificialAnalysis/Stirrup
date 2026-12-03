@@ -1,37 +1,46 @@
 # Code Execution
 
-Stirrup provides multiple backends for executing code in isolated environments.
+Stirrup can execute code locally, in a Docker container, or in an E2B cloud sandbox.
 
 ## Overview
 
-All code execution backends implement `CodeExecToolProvider`, which provides:
+Code execution has two layers:
 
-- A `code_exec` tool for running shell commands
-- File upload/download capabilities
-- Isolated execution environment
+- An **execution environment** (`ExecEnv`) is where commands run and files live: a local temp
+  directory, a Docker container, or an E2B sandbox. It runs commands and reads and writes files,
+  and holds no tool or model-facing policy.
+- A **tool provider** builds tools on top of an environment. `ShellToolProvider(exec_env)`
+  provides the `code_exec` tool for running shell commands, and owns the model-facing policy:
+  the command allowlist, the absolute-path guard, and the timeout the model gets.
 
-## Available Backends
+Entering the provider (which the Agent does for you) enters its environment, and exiting it
+exits the environment. Other tools, such as `view_image`, and the Agent's file uploads and
+output saving use the same environment.
 
-| Backend | Isolation | Use Case |
+## Available Execution Environments
+
+| Environment | Isolation | Use Case |
 |---------|-----------|----------|
-| `LocalCodeExecToolProvider` | Temp directory | Development, trusted code |
-| `DockerCodeExecToolProvider` | Container | Production, semi-trusted code |
-| `E2BCodeExecToolProvider` | Cloud sandbox | Production, untrusted code |
+| `LocalExecEnv` | Temp directory | Development, trusted code |
+| `DockerExecEnv` | Container | Production, semi-trusted code |
+| `E2BExecEnv` | Cloud sandbox | Production, untrusted code |
 
-## LocalCodeExecToolProvider
+## LocalExecEnv
 
-Executes code in an isolated temporary directory on the host machine.
+Executes code in a temporary directory on the host machine. Commands are not sandboxed: they run
+with your user permissions and can reach the whole host filesystem.
 
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
 
 client = ChatCompletionsClient(model="gpt-5.6-luna", max_tokens=8_192, context_window_tokens=1_000_000)
 agent = Agent(
     client=client,
     name="local_coder",
-    tools=[LocalCodeExecToolProvider()],
+    tools=[ShellToolProvider(LocalExecEnv())],
 )
 
 async with agent.session(output_dir="./output") as session:
@@ -41,37 +50,47 @@ async with agent.session(output_dir="./output") as session:
 ### Configuration
 
 ```python
-from stirrup.tools import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = LocalCodeExecToolProvider(
-    allowed_commands=None,      # Regex patterns for allowed commands (None = all)
+exec_env = LocalExecEnv(
     temp_base_dir=None,         # Base directory for temp folder (default: system temp)
+    default_timeout=300,        # Seconds per command when no timeout is given
+)
+provider = ShellToolProvider(
+    exec_env,
+    allowed_commands=None,      # Regex patterns for allowed commands (None = all)
+    timeout=None,               # Seconds per code_exec command (None = the environment's default)
+    guard_absolute_paths=None,  # Block absolute host paths (None = on for LocalExecEnv)
 )
 ```
 
 ### Security Considerations
 
 - Code runs with your user permissions
-- Absolute paths outside temp directory are blocked
+- Absolute paths outside temp directory are blocked: `ShellToolProvider` turns this guard on by
+  default for environments that are not isolated from the host, which is `LocalExecEnv`
 - Use `allowed_commands` to restrict what can be executed
 
 ```python
-from stirrup.tools import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
 
 # Only allow Python and pip
-provider = LocalCodeExecToolProvider(
+provider = ShellToolProvider(
+    LocalExecEnv(),
     allowed_commands=["python.*", "pip.*", "uv.*"],
 )
 ```
 
-The allowlist is configured and matched the same way in every backend
-(`LocalCodeExecToolProvider`, `DockerCodeExecToolProvider`, and
-`E2BCodeExecToolProvider`).
+The allowlist belongs to `ShellToolProvider`, so it is configured and matched the
+same way for every execution environment (`LocalExecEnv`, `DockerExecEnv`, and
+`E2BExecEnv`).
 
 When an allowlist is set, Stirrup parses each command into an argument list and
 checks that list against your patterns, so what was vetted is exactly what runs.
-`LocalCodeExecToolProvider` and `DockerCodeExecToolProvider` execute the argument
-list directly, with no shell involved. `E2BCodeExecToolProvider` is the
+`LocalExecEnv` and `DockerExecEnv` execute the argument
+list directly, with no shell involved. `E2BExecEnv` is the
 exception: the E2B API accepts only a command string, so the vetted arguments are
 quoted back into one and run by the sandbox shell, with every argument quoted so
 there is nothing left for it to expand.
@@ -111,7 +130,7 @@ commands through Bash unrestricted.
 > longer matches `python` appearing later in the command. Adjust existing
 > patterns that relied on substring matching.
 
-## DockerCodeExecToolProvider
+## DockerExecEnv
 
 Executes code in a Docker container for better isolation.
 
@@ -122,11 +141,14 @@ Executes code in a Docker container for better isolation.
 
 ```python
 from stirrup import Agent
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = DockerCodeExecToolProvider.from_image(
-    "python:3.12-slim",
-    env_vars=["OPENAI_API_KEY"],  # Forward these env vars
+provider = ShellToolProvider(
+    DockerExecEnv.from_image(
+        "python:3.12-slim",
+        env_vars=["OPENAI_API_KEY"],  # Forward these env vars
+    )
 )
 
 client = ChatCompletionsClient(model="gpt-5.6-luna", max_tokens=8_192, context_window_tokens=1_000_000)
@@ -140,26 +162,31 @@ agent = Agent(
 ### From Dockerfile
 
 ```python
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = DockerCodeExecToolProvider.from_dockerfile(
-    dockerfile_path="./Dockerfile",
-    build_args={"PYTHON_VERSION": "3.12"},
+provider = ShellToolProvider(
+    DockerExecEnv.from_dockerfile(
+        "./Dockerfile",
+        context=".",  # Build context (default: the Dockerfile's directory)
+    )
 )
 ```
 
 ### Configuration Options
 
 ```python
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
 
-provider = DockerCodeExecToolProvider.from_image(
+exec_env = DockerExecEnv.from_image(
     "python:3.12-slim",
     env_vars=["API_KEY", "SECRET"],  # Environment variables to forward
+    working_dir="/workspace",        # Container working directory
+    default_timeout=300,             # Seconds per command when no timeout is given
 )
 ```
 
-## E2BCodeExecToolProvider
+## E2BExecEnv
 
 Executes code in E2B cloud sandboxes for maximum isolation.
 
@@ -168,9 +195,10 @@ Executes code in E2B cloud sandboxes for maximum isolation.
 
 ```python
 from stirrup import Agent
-from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider
+from stirrup.exec_env.e2b import E2BExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = E2BCodeExecToolProvider()
+provider = ShellToolProvider(E2BExecEnv())
 
 client = ChatCompletionsClient(model="gpt-5.6-luna", max_tokens=8_192, context_window_tokens=1_000_000)
 agent = Agent(
@@ -190,10 +218,13 @@ async with agent.session(
 ### With Template
 
 ```python
-from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider
+from stirrup.exec_env.e2b import E2BExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = E2BCodeExecToolProvider(
-    template="custom-python-template",  # Your E2B template ID
+provider = ShellToolProvider(
+    E2BExecEnv(
+        template="custom-python-template",  # Your E2B template ID
+    )
 )
 ```
 
@@ -226,6 +257,34 @@ async with agent.session(output_dir="./output") as session:
     print(f"Saved: {finish_params.paths}")
 ```
 
+## Using an Execution Environment Directly
+
+Execution environments are async context managers, so you can use one without an Agent:
+
+```python
+from stirrup.exec_env import LocalExecEnv, save_output_files, upload_files
+
+async with LocalExecEnv() as env:
+    await upload_files(env, "data.csv")
+    result = await env.run_command("wc -l data.csv > count.txt")
+    print(result.exit_code, result.stdout, result.stderr)
+    await save_output_files(env, ["count.txt"], "./output")
+```
+
+A string command runs through bash; a list runs as an argument list without a shell.
+`upload_files` and `save_output_files` also copy between two environments: pass
+`source=` to `upload_files`, or `dest=` to `save_output_files`.
+
+To get the `code_exec` tool without an Agent, enter the tool provider instead:
+
+```python
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
+
+async with ShellToolProvider(LocalExecEnv()) as tool:
+    ...
+```
+
 ## View Image Tool
 
 Use `ViewImageToolProvider` to let the agent view images from the execution environment:
@@ -233,14 +292,15 @@ Use `ViewImageToolProvider` to let the agent view images from the execution envi
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider, ViewImageToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider, ViewImageToolProvider
 
 client = ChatCompletionsClient(model="gpt-5.6-luna", max_tokens=8_192, context_window_tokens=1_000_000)
 agent = Agent(
     client=client,
     name="image_viewer",
     tools=[
-        LocalCodeExecToolProvider(),
+        ShellToolProvider(LocalExecEnv()),
         ViewImageToolProvider(),  # Auto-detects exec env
     ],
 )
@@ -249,7 +309,22 @@ async with agent.session() as session:
     await session.run("Create a matplotlib chart and view it")
 ```
 
+## Migrating from the `*CodeExecToolProvider` Classes
+
+`LocalCodeExecToolProvider`, `DockerCodeExecToolProvider` and `E2BCodeExecToolProvider` are
+deprecated. They still work, as thin subclasses of `ShellToolProvider`, and emit a
+`DeprecationWarning`:
+
+| Deprecated | Replacement |
+|------------|-------------|
+| `LocalCodeExecToolProvider()` | `ShellToolProvider(LocalExecEnv())` |
+| `DockerCodeExecToolProvider.from_image("x", allowed_commands=[...])` | `ShellToolProvider(DockerExecEnv.from_image("x"), allowed_commands=[...])` |
+| `E2BCodeExecToolProvider(template=...)` | `ShellToolProvider(E2BExecEnv(template=...))` |
+| `shell_timeout=N` | `default_timeout=N` on the environment, or `timeout=N` on `ShellToolProvider` |
+| `provider.upload_files(...)` | `upload_files(env, ...)` from `stirrup.exec_env` |
+| `provider.save_output_files(..., dest_env=...)` | `save_output_files(env, ..., dest=...)` from `stirrup.exec_env` |
+
 ## Next Steps
 
 - [Sub-Agents](sub-agents.md) - File transfer between agents
-- [Extending Backends](../extending/code_backends.md) - Custom execution backends
+- [Custom Execution Environments](../extending/code_backends.md) - Implementing your own `ExecEnv`
