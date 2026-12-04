@@ -106,6 +106,7 @@ nav:
       - Tools:
           - Overview: api/tools/index.md
           - Web Tools: api/tools/web.md
+          - WebRouter: api/tools/webrouter.md
           - Code Execution: api/tools/code_backends.md
           - MCP: api/tools/mcp.md
           - View Image: api/tools/view-image.md

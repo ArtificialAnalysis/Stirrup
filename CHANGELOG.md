@@ -4,6 +4,10 @@
 
 ### Added
 
+- `WebRouterToolProvider` (`stirrup[webrouter]` extra): `web_search` and `fetch_web_page` through
+  WebRouter, with the same names and output as `WebToolProvider`. Search works with no API key,
+  and `fetch_web_page` reads PDF documents as well as HTML pages. Keys are never read from the
+  environment; keyed backends are configured with `provider_config`.
 - `Agent(max_cumulative_output_tokens=...)`: a limit on the agent's total output tokens across
   all turns of the run, reasoning included, that works like `max_turns`. Once
   `output_tokens_remaining_warning_threshold` (default 50,000) or fewer remain, each turn's
