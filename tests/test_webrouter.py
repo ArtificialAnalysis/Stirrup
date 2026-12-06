@@ -1,13 +1,15 @@
 """Tests for WebRouterToolProvider, with a stub router and no network."""
 
 import socket
-from typing import Any, ClassVar
+from collections.abc import Awaitable
+from typing import Any, ClassVar, cast
 
 import pytest
+from pydantic import BaseModel
 from pytest import MonkeyPatch
 from web_router import ExtractResponse, ProviderError, SearchResponse
 
-from stirrup.core.models import Tool
+from stirrup.core.models import Tool, ToolResult
 from stirrup.tools import webrouter
 from stirrup.tools.web import FetchWebPageParams
 from stirrup.tools.webrouter import WebRouterSearchParams, WebRouterToolProvider
@@ -75,6 +77,10 @@ def _tool(tools: list[Tool[Any, Any]], name: str) -> Tool[Any, Any]:
     return next(tool for tool in tools if tool.name == name)
 
 
+async def _run(tools: list[Tool[Any, Any]], name: str, params: BaseModel) -> ToolResult[Any]:
+    return await cast(Awaitable[ToolResult[Any]], _tool(tools, name).executor(params))
+
+
 async def test_router_ignores_environment_and_closes(stub_router: type[StubRouter]) -> None:
     provider = WebRouterToolProvider(provider_config={"tavily": {"api_key": "explicit"}})
     async with provider as tools:
@@ -91,11 +97,12 @@ def test_get_tools_before_start_raises() -> None:
 
 async def test_web_search_formats_escaped_xml(stub_router: type[StubRouter]) -> None:
     async with WebRouterToolProvider(max_results=3) as tools:
-        result = await _tool(tools, "web_search").executor(WebRouterSearchParams(query="ixdtf"))
+        result = await _run(tools, "web_search", WebRouterSearchParams(query="ixdtf"))
     assert result.success
     assert "<title>A &amp; B</title>" in result.content
     assert "<description>first &lt;one&gt;</description>" in result.content
     assert "<description></description>" in result.content
+    assert result.metadata is not None
     assert result.metadata.pages_returned == 2
     assert stub_router.instances[0].calls == [("search", "ixdtf", {"max_results": 3})]
 
@@ -103,7 +110,7 @@ async def test_web_search_formats_escaped_xml(stub_router: type[StubRouter]) -> 
 async def test_web_search_reports_router_errors(stub_router: type[StubRouter]) -> None:
     async with WebRouterToolProvider() as tools:
         stub_router.instances[0].search_response = ProviderError("stub", "every backend failed")
-        result = await _tool(tools, "web_search").executor(WebRouterSearchParams(query="q"))
+        result = await _run(tools, "web_search", WebRouterSearchParams(query="q"))
     assert not result.success
     assert "every backend failed" in result.content
 
@@ -111,7 +118,7 @@ async def test_web_search_reports_router_errors(stub_router: type[StubRouter]) -
 async def test_fetch_returns_markdown_through_extract_provider(stub_router: type[StubRouter]) -> None:
     url = "https://example.com/doc.pdf"
     async with WebRouterToolProvider() as tools:
-        result = await _tool(tools, "fetch_web_page").executor(FetchWebPageParams(url=url))
+        result = await _run(tools, "fetch_web_page", FetchWebPageParams(url=url))
     assert result.success
     assert result.content == f"<web_fetch><url>{url}</url><body># RFC 9557\n\nAbstract</body></web_fetch>"
     assert stub_router.instances[0].calls == [("extract", url, {"provider": "jina"})]
@@ -119,7 +126,7 @@ async def test_fetch_returns_markdown_through_extract_provider(stub_router: type
 
 async def test_fetch_refuses_private_addresses_before_any_call(stub_router: type[StubRouter]) -> None:
     async with WebRouterToolProvider() as tools:
-        result = await _tool(tools, "fetch_web_page").executor(FetchWebPageParams(url="http://localhost/admin"))
+        result = await _run(tools, "fetch_web_page", FetchWebPageParams(url="http://localhost/admin"))
     assert not result.success
     assert "non-public" in result.content
     assert stub_router.instances[0].calls == []
@@ -129,7 +136,7 @@ async def test_fetch_reports_empty_documents(stub_router: type[StubRouter]) -> N
     async with WebRouterToolProvider(extract_provider="auto") as tools:
         router = stub_router.instances[0]
         router.extract_response = ExtractResponse.model_validate({"provider": "auto", "documents": []})
-        result = await _tool(tools, "fetch_web_page").executor(FetchWebPageParams(url="https://example.com"))
+        result = await _run(tools, "fetch_web_page", FetchWebPageParams(url="https://example.com"))
     assert not result.success
     assert "No content" in result.content
     assert router.calls[0][2] == {"provider": "auto"}
