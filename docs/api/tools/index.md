@@ -29,6 +29,7 @@ Simple tools that don't require lifecycle management:
 Tool providers for lifecycle-managed tools:
 
 - [Web Tools](web.md) - `WebToolProvider` for web fetch and search
+- [WebRouter](webrouter.md) - `WebRouterToolProvider` for keyless web search and reading PDFs
 - [Code Execution](code_backends.md) - `LocalCodeExecToolProvider`, `DockerCodeExecToolProvider`, `E2BCodeExecToolProvider`
 - [Browser Use](browser-use.md) - `BrowserUseToolProvider` for browser automation
 - [MCP](mcp.md) - `MCPToolProvider` for MCP server integration

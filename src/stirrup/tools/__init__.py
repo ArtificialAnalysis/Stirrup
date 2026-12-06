@@ -49,6 +49,7 @@ Optional tool providers require explicit imports from their submodules:
 - E2BCodeExecToolProvider: `from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider`
 - MCPToolProvider: `from stirrup.tools.mcp import MCPToolProvider`
 - BrowserUseToolProvider: `from stirrup.tools.browser_use import BrowserUseToolProvider`
+- WebRouterToolProvider: `from stirrup.tools.webrouter import WebRouterToolProvider`
 """
 
 from typing import Any
