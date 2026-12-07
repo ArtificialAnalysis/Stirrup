@@ -1,66 +1,131 @@
-# Code Execution Backends
+# Code Execution
 
-The `stirrup.tools.code_backends` module provides code execution backends.
+Code execution has two layers:
 
-## CodeExecToolProvider (Base Class)
+- `stirrup.exec_env`: execution environments (`ExecEnv`), where commands run and files live.
+- `stirrup.tools.shell`: `ShellToolProvider`, which turns an environment into the `code_exec` tool.
 
-::: stirrup.tools.code_backends.CodeExecToolProvider
+```python
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
+
+provider = ShellToolProvider(LocalExecEnv(), allowed_commands=["python.*"])
+```
+
+## ShellToolProvider
+
+::: stirrup.tools.shell.ShellToolProvider
     options:
       show_source: true
       members:
         - __init__
+        - exec_env
+        - bind
         - run_command
-        - read_file_bytes
-        - write_file_bytes
-        - save_output_files
-        - upload_files
         - get_code_exec_tool
-        - get_view_image_tool
 
-## LocalCodeExecToolProvider
+## ExecEnvToolProvider
 
-Executes code in an isolated temporary directory on the host machine.
+::: stirrup.tools.shell.ExecEnvToolProvider
 
-::: stirrup.tools.code_backends.LocalCodeExecToolProvider
+## ExecEnv
+
+::: stirrup.exec_env.ExecEnv
+
+## LocalExecEnv
+
+::: stirrup.exec_env.LocalExecEnv
     options:
-      show_source: true
+      members:
+        - __init__
+        - isolated
+        - temp_dir
 
-## DockerCodeExecToolProvider
-
-Executes code in a Docker container.
+## DockerExecEnv
 
 !!! note
     Requires `pip install stirrup[docker]` (or: `uv add stirrup[docker]`)
 
 ```python
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = DockerCodeExecToolProvider.from_image("python:3.12-slim")
+provider = ShellToolProvider(DockerExecEnv.from_image("python:3.12-slim"))
 ```
 
-## E2BCodeExecToolProvider
+::: stirrup.exec_env.docker.DockerExecEnv
+    options:
+      members:
+        - __init__
+        - from_image
+        - from_dockerfile
+        - temp_dir
+        - container_id
 
-Executes code in an E2B cloud sandbox.
+## E2BExecEnv
 
 !!! note
     Requires `pip install stirrup[e2b]` (or: `uv add stirrup[e2b]`) and `E2B_API_KEY` environment variable.
 
 ```python
-from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider
+from stirrup.exec_env.e2b import E2BExecEnv
+from stirrup.tools import ShellToolProvider
 
-provider = E2BCodeExecToolProvider()
+provider = ShellToolProvider(E2BExecEnv())
 ```
+
+::: stirrup.exec_env.e2b.E2BExecEnv
+    options:
+      members:
+        - __init__
+
+## Background Processes
+
+`get_process_runner(env)` returns the environment's native `ProcessRunner` if
+`env.process_runner()` gives one, and a `ShellProcessRunner` otherwise. `ShellProcessRunner` is not
+implemented yet, and none of the built-in environments have a native runner yet.
+
+::: stirrup.exec_env.process.ProcessRunner
+
+::: stirrup.exec_env.process.get_process_runner
+
+::: stirrup.exec_env.process.ShellProcessRunner
+
+::: stirrup.exec_env.process.ProcessHandle
+
+::: stirrup.exec_env.process.ProcessState
+
+::: stirrup.exec_env.process.ProcessOutput
+
+::: stirrup.exec_env.process.ProcessOperationError
+
+## File Transfer
+
+::: stirrup.exec_env.transfer.upload_files
+
+::: stirrup.exec_env.transfer.save_output_files
 
 ## Data Types
 
-::: stirrup.tools.code_backends.CodeExecutionParams
+::: stirrup.tools.shell.CodeExecutionParams
 
-::: stirrup.tools.code_backends.CommandResult
+::: stirrup.exec_env.CommandResult
 
-::: stirrup.tools.code_backends.SavedFile
+::: stirrup.exec_env.OutputSourceRoot
 
-::: stirrup.tools.code_backends.SaveOutputFilesResult
+::: stirrup.exec_env.SavedFile
 
-::: stirrup.tools.code_backends.UploadedFile
+::: stirrup.exec_env.SaveOutputFilesResult
 
-::: stirrup.tools.code_backends.UploadFilesResult
+::: stirrup.exec_env.UploadedFile
+
+::: stirrup.exec_env.UploadFilesResult
+
+## Deprecated Providers
+
+`LocalCodeExecToolProvider`, `DockerCodeExecToolProvider` and `E2BCodeExecToolProvider` in
+`stirrup.tools.code_backends` are deprecated shims: `ShellToolProvider` subclasses that build
+their environment from the old constructor arguments and emit a `DeprecationWarning`.
+`CodeExecToolProvider` is now an alias of `ExecEnvToolProvider`, so subclasses of the old class no
+longer work; custom backends must implement `ExecEnv` instead (see [Custom Execution Environments](../../extending/code_backends.md)).
+See the [migration table](../../guides/code-execution.md#migrating-from-the-codeexectoolprovider-classes).

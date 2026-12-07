@@ -7,7 +7,8 @@ import asyncio
 
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools.shell import ShellToolProvider
 
 
 # --8<-- [start:example]
@@ -24,7 +25,7 @@ async def main() -> None:
         client=client,
         name="agent",
         max_turns=20,
-        tools=[DockerCodeExecToolProvider.from_dockerfile(dockerfile="examples/skills/Dockerfile")],
+        tools=[ShellToolProvider(DockerExecEnv.from_dockerfile(dockerfile="examples/skills/Dockerfile"))],
     )
 
     async with agent.session(

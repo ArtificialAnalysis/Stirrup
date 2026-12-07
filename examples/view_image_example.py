@@ -10,7 +10,8 @@ import asyncio
 
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider, ViewImageToolProvider, WebToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider, ViewImageToolProvider, WebToolProvider
 
 
 # --8<-- [start:main]
@@ -24,12 +25,12 @@ async def main() -> None:
         context_window_tokens=1_000_000,
     )
 
-    # ViewImageToolProvider will automatically use the Agent's CodeExecToolProvider
+    # ViewImageToolProvider will automatically use the Agent's execution environment
     agent = Agent(
         client=client,
         name="image_agent",
         tools=[
-            LocalCodeExecToolProvider(),
+            ShellToolProvider(LocalExecEnv()),
             WebToolProvider(),
             ViewImageToolProvider(),  # Auto-detects exec_env
         ],

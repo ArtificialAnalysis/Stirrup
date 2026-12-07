@@ -1,14 +1,11 @@
-"""Code execution backends.
+"""Deprecated code execution providers; see ``stirrup.exec_env`` and ``stirrup.tools.shell``.
 
-This module provides code execution backends for the Agent.
+The ``*CodeExecToolProvider`` classes are kept as thin shims over
+``ShellToolProvider(<ExecEnv>)``:
 
-Available here (no optional dependencies):
-- Base classes and utilities from .base
-- LocalCodeExecToolProvider (uses subprocess)
-
-Optional backends require explicit imports:
-- DockerCodeExecToolProvider: `from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider`
-- E2BCodeExecToolProvider: `from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider`
+- LocalCodeExecToolProvider -> ShellToolProvider(LocalExecEnv())
+- DockerCodeExecToolProvider -> ShellToolProvider(DockerExecEnv.from_image(...)), from ``.docker``
+- E2BCodeExecToolProvider -> ShellToolProvider(E2BExecEnv(...)), from ``.e2b``
 """
 
 from .base import (

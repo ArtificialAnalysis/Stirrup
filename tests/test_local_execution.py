@@ -366,7 +366,7 @@ class TestLocalCodeExecToolProvider:
             def fail_replacement(content: bytes, path: Path) -> None:  # noqa: ARG001
                 raise OSError("simulated replacement failure")
 
-            monkeypatch.setattr("stirrup.tools.code_backends.local._atomic_write_bytes", fail_replacement)
+            monkeypatch.setattr("stirrup.exec_env.local._atomic_write_bytes", fail_replacement)
             result = await source.save_output_files(["report.txt"], "out", dest_env=destination)
 
             assert "simulated replacement failure" in result.failed["report.txt"]
@@ -423,7 +423,7 @@ class TestLocalCodeExecToolProvider:
         nested_output = temp_output_dir / "nested"
         nested_output.mkdir()
         monkeypatch.setattr(
-            "stirrup.tools.code_backends.base._is_case_sensitive_filesystem",
+            "stirrup.exec_env.base._is_case_sensitive_filesystem",
             lambda directory: directory.name != "nested",
         )
         provider = LocalCodeExecToolProvider()

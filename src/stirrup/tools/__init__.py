@@ -13,7 +13,7 @@ This module provides tools and tool providers for the Agent.
 ## default_tools()
 
 default_tools() returns a standard set of tool providers:
-- LocalCodeExecToolProvider: Code execution in isolated temp directory
+- ShellToolProvider(LocalExecEnv()): Code execution in an isolated temp directory
 - WebToolProvider: Web fetch and search (search requires BRAVE_API_KEY)
 
 Example usage:
@@ -45,8 +45,8 @@ Example usage:
 ## Optional Dependencies
 
 Optional tool providers require explicit imports from their submodules:
-- DockerCodeExecToolProvider: `from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider`
-- E2BCodeExecToolProvider: `from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider`
+- DockerExecEnv: `from stirrup.exec_env.docker import DockerExecEnv`, used as `ShellToolProvider(DockerExecEnv...)`
+- E2BExecEnv: `from stirrup.exec_env.e2b import E2BExecEnv`, used as `ShellToolProvider(E2BExecEnv(...))`
 - MCPToolProvider: `from stirrup.tools.mcp import MCPToolProvider`
 - BrowserUseToolProvider: `from stirrup.tools.browser_use import BrowserUseToolProvider`
 """
@@ -54,9 +54,11 @@ Optional tool providers require explicit imports from their submodules:
 from typing import Any
 
 from stirrup.core.models import Tool, ToolProvider
+from stirrup.exec_env.local import LocalExecEnv
 from stirrup.tools.calculator import CALCULATOR_TOOL
 from stirrup.tools.code_backends import CodeExecToolProvider, LocalCodeExecToolProvider
 from stirrup.tools.finish import SIMPLE_FINISH_TOOL, FinishParams
+from stirrup.tools.shell import LOCAL_CODE_EXEC_DESCRIPTION, ExecEnvToolProvider, ShellToolProvider
 from stirrup.tools.user_input import USER_INPUT_TOOL
 from stirrup.tools.view_image import ViewImageToolProvider
 from stirrup.tools.web import WebToolProvider
@@ -72,7 +74,7 @@ def default_tools() -> list[Tool[Any, Any] | ToolProvider]:
     the first teardown destroy the other's environment.
     """
     return [
-        LocalCodeExecToolProvider(),  # ToolProvider, returns code_exec tool
+        ShellToolProvider(LocalExecEnv(), description=LOCAL_CODE_EXEC_DESCRIPTION),  # returns code_exec tool
         WebToolProvider(),  # ToolProvider, returns web_fetch + web_search (if API key)
     ]
 
@@ -82,8 +84,10 @@ __all__ = [
     "SIMPLE_FINISH_TOOL",
     "USER_INPUT_TOOL",
     "CodeExecToolProvider",
+    "ExecEnvToolProvider",
     "FinishParams",
     "LocalCodeExecToolProvider",
+    "ShellToolProvider",
     "ViewImageToolProvider",
     "WebToolProvider",
     "default_tools",

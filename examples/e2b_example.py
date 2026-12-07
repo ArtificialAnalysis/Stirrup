@@ -4,7 +4,8 @@ from dotenv import load_dotenv
 
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools.code_backends.e2b import E2BCodeExecToolProvider
+from stirrup.exec_env.e2b import E2BExecEnv
+from stirrup.tools.shell import ShellToolProvider
 
 
 async def main() -> None:
@@ -17,7 +18,7 @@ async def main() -> None:
         context_window_tokens=1_000_000,
     )
 
-    code_exec = E2BCodeExecToolProvider(template="code-interpreter-v1")
+    code_exec = ShellToolProvider(E2BExecEnv(template="code-interpreter-v1"))
     agent = Agent(client=client, name="agent", tools=[code_exec], max_turns=15)
 
     async with agent.session(output_dir="output") as session:

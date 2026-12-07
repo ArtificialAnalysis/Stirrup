@@ -88,7 +88,7 @@ class SubAgentMetadata(BaseModel):
 ## File Transfer Between Agents
 
 !!! warning "Critical Requirement"
-    If a sub-agent has a code execution environment and produces files, the parent agent **must** also have a `CodeExecToolProvider`.
+    If a sub-agent has a code execution environment and produces files, the parent agent **must** also have a code execution tool provider (such as `ShellToolProvider`).
 
 ### Parent Without Code Exec (No File Transfer)
 
@@ -124,7 +124,8 @@ parent = Agent(
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
 
 client = ChatCompletionsClient(
     base_url="https://api.openai.com/v1",
@@ -137,7 +138,7 @@ client = ChatCompletionsClient(
 coder = Agent(
     client=client,
     name="coder",
-    tools=[LocalCodeExecToolProvider()],
+    tools=[ShellToolProvider(LocalExecEnv())],
 )
 
 # Parent MUST have code exec to receive files
@@ -145,7 +146,7 @@ parent = Agent(
     client=client,
     name="parent",
     tools=[
-        LocalCodeExecToolProvider(),  # Required!
+        ShellToolProvider(LocalExecEnv()),  # Required!
         coder.to_tool(description="Write and test code"),
     ],
 )
@@ -160,12 +161,61 @@ parent = Agent(
 
 Transfer is best-effort: a path that doesn't exist, isn't a regular file, escapes the execution root, or collides with another output is skipped. The sub-agent's result message lists both the transferred files and any that failed, so the parent model isn't told to rely on a file that never arrived.
 
+### Sharing the Parent's Execution Environment
+
+By default each sub-agent with a code execution tool provider gets its own execution environment, and its output files are copied into the parent's. Pass `share_parent_exec_env=True` to run the sub-agent in the parent's environment instead: there is no copying, and the sub-agent sees every file in the parent's environment.
+
+```python
+from stirrup import Agent
+from stirrup.clients.chat_completions_client import ChatCompletionsClient
+from stirrup.exec_env import LocalExecEnv
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools import ShellToolProvider
+
+client = ChatCompletionsClient(
+    base_url="https://api.openai.com/v1",
+    model="gpt-5.6-luna",
+    max_tokens=8_192,
+    context_window_tokens=1_000_000,
+)
+
+# No exec env tool provider of its own: uses the parent's code_exec tool in the parent's environment
+helper = Agent(client=client, name="helper", tools=[], share_parent_exec_env=True)
+
+# Its own provider: keeps its allowlist, but runs in the parent's environment
+tester = Agent(
+    client=client,
+    name="tester",
+    tools=[ShellToolProvider(LocalExecEnv(), allowed_commands=[r"pytest(\s.*)?\Z"])],
+    share_parent_exec_env=True,
+)
+
+parent = Agent(
+    client=client,
+    name="parent",
+    tools=[
+        ShellToolProvider(DockerExecEnv.from_image("python:3.12-slim")),
+        helper.to_tool(description="Help with the task"),
+        tester.to_tool(description="Run the tests"),
+    ],
+)
+```
+
+When sharing, the sub-agent binds a tool provider to the parent's environment:
+
+- If the sub-agent has its own exec env tool provider, that provider is bound to the parent's environment. Its configuration (allowlist, timeout, tool name and description) is kept; the environment it was constructed with is never entered.
+- If the parent's provider has an allowlist, the sub-agent's own provider must have the same allowlist or a subset of its patterns (compared as strings). Otherwise the sub-agent fails to start and the parent gets an error result, so a sub-agent can't run commands in the parent's environment that the parent couldn't.
+- Otherwise the parent's provider is bound, so the sub-agent gets the parent's exec env tools (such as `code_exec`) with the parent's configuration.
+
+The sub-agent never starts or stops the shared environment; the parent does. `share_parent_exec_env` only takes effect when the agent runs as a sub-agent and the parent has an execution environment.
+
 ## Multiple Sub-Agents
 
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider, WebToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider, WebToolProvider
 
 client = ChatCompletionsClient(
     base_url="https://api.openai.com/v1",
@@ -184,13 +234,13 @@ researcher = Agent(
 coder = Agent(
     client=client,
     name="coder",
-    tools=[LocalCodeExecToolProvider()],
+    tools=[ShellToolProvider(LocalExecEnv())],
 )
 
 reviewer = Agent(
     client=client,
     name="reviewer",
-    tools=[LocalCodeExecToolProvider()],
+    tools=[ShellToolProvider(LocalExecEnv())],
 )
 
 # Orchestrator with all sub-agents
@@ -198,7 +248,7 @@ orchestrator = Agent(
     client=client,
     name="orchestrator",
     tools=[
-        LocalCodeExecToolProvider(),  # For file transfer
+        ShellToolProvider(LocalExecEnv()),  # For file transfer
         researcher.to_tool(description="Research a topic"),
         coder.to_tool(description="Write code based on requirements"),
         reviewer.to_tool(description="Review and test code"),
@@ -218,7 +268,8 @@ Sub-agents can themselves have sub-agents:
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider, WebToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider, WebToolProvider
 
 client = ChatCompletionsClient(
     base_url="https://api.openai.com/v1",
@@ -239,7 +290,7 @@ analyst = Agent(
     client=client,
     name="analyst",
     tools=[
-        LocalCodeExecToolProvider(),
+        ShellToolProvider(LocalExecEnv()),
         data_fetcher.to_tool(description="Fetch data from APIs"),
     ],
 )
@@ -249,7 +300,7 @@ orchestrator = Agent(
     client=client,
     name="orchestrator",
     tools=[
-        LocalCodeExecToolProvider(),
+        ShellToolProvider(LocalExecEnv()),
         analyst.to_tool(description="Analyze data and produce reports"),
     ],
 )
@@ -279,7 +330,8 @@ if "researcher" in aggregated:
 ```python
 from stirrup import Agent
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
-from stirrup.tools import LocalCodeExecToolProvider
+from stirrup.exec_env import LocalExecEnv
+from stirrup.tools import ShellToolProvider
 
 client = ChatCompletionsClient(
     base_url="https://api.openai.com/v1",
@@ -298,7 +350,7 @@ orchestrator = Agent(
     client=client,
     name="orchestrator",
     tools=[
-        LocalCodeExecToolProvider(),
+        ShellToolProvider(LocalExecEnv()),
         researcher.to_tool(description="Research requirements"),
         coder.to_tool(description="Implement the solution"),
         tester.to_tool(description="Write and run tests"),

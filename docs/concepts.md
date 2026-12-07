@@ -306,13 +306,13 @@ When you create an Agent without specifying tools, it uses `default_tools()`:
 from stirrup.tools import default_tools
 
 # default_tools() returns a fresh list containing:
-# - LocalCodeExecToolProvider() → provides "code_exec" tool
+# - ShellToolProvider(LocalExecEnv()) → provides "code_exec" tool
 # - WebToolProvider() → provides "web_fetch" and "web_search" tools
 ```
 
 | Tool Provider | Tools Provided | Description |
 |--------------|----------------|-------------|
-| `LocalCodeExecToolProvider` | `code_exec` | Execute shell commands in an isolated temp directory |
+| `ShellToolProvider(LocalExecEnv())` | `code_exec` | Execute shell commands in a fresh local temp directory |
 | `WebToolProvider` | `web_fetch`, `web_search` | Fetch web pages and search (search requires `BRAVE_API_KEY`) |
 
 Each call returns fresh provider instances. Provider instances hold per-session state (a temp

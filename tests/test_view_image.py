@@ -288,7 +288,7 @@ class TestViewImageToolProvider:
             ],
         )
 
-        with pytest.raises(RuntimeError, match="requires a CodeExecToolProvider"):
+        with pytest.raises(RuntimeError, match="requires an execution environment"):
             async with agent.session():
                 pass
 
@@ -308,6 +308,6 @@ class TestViewImageToolProvider:
             ],
         )
 
-        with pytest.raises(ValueError, match="can only have one CodeExecToolProvider"):
+        with pytest.raises(ValueError, match="can only have one exec env tool provider"):
             async with agent.session():
                 pass

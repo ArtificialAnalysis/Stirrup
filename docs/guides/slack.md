@@ -114,7 +114,8 @@ pip install stirrup[slack,docker,browser]
 
 ```python
 from stirrup.tools.browser_use import BrowserUseToolProvider
-from stirrup.tools.code_backends.docker import DockerCodeExecToolProvider
+from stirrup.exec_env.docker import DockerExecEnv
+from stirrup.tools.shell import ShellToolProvider
 from stirrup.tools.web import WebToolProvider
 
 browser_agent = SlackAgentConfig(
@@ -123,7 +124,7 @@ browser_agent = SlackAgentConfig(
     system_prompt="You are a browser automation agent. Navigate websites, interact with pages, and extract information.",
     tools=[
         BrowserUseToolProvider(headless=True),
-        DockerCodeExecToolProvider.from_image("python:3.13-slim"),
+        ShellToolProvider(DockerExecEnv.from_image("python:3.13-slim")),
         WebToolProvider(),
     ],
 )

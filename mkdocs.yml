@@ -92,7 +92,7 @@ nav:
       - Custom Clients: extending/clients.md
       - Custom Tools: extending/tools.md
       - Custom Loggers: extending/loggers.md
-      - Custom Backends: extending/code_backends.md
+      - Custom Execution Environments: extending/code_backends.md
       - Full Customization: extending/full-customization.md
   - API Reference:
       - Core:
