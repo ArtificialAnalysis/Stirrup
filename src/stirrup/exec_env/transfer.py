@@ -29,6 +29,14 @@ def _host_root(env: ExecEnv) -> Path | None:
     return env.host_path(".")
 
 
+async def _prepare_output_sources(source: ExecEnv, paths: list[str]) -> None:
+    """Run the environment's batch preparation; a failure is logged and each path is still checked."""
+    try:
+        await source.prepare_output_sources(paths)
+    except Exception:
+        logger.exception("Preparing output sources failed in %s", type(source).__name__)
+
+
 async def save_output_files(
     source: ExecEnv,
     paths: list[str],
@@ -53,6 +61,8 @@ async def save_output_files(
         output_dir: A host directory, or a directory in ``dest`` when given.
         dest: Destination environment for a cross-environment transfer.
     """
+    paths = list(dict.fromkeys(paths))
+    await _prepare_output_sources(source, paths)
     if dest is None and _host_root(source) is not None:
         return await _save_host_backed(source, paths, output_dir)
 
@@ -117,6 +127,9 @@ async def _save_host_backed(source: ExecEnv, paths: list[str], output_dir: Path 
             resolved[source_path] = await source.resolve_output_source(source_path)
         except (ValueError, FileNotFoundError) as exc:
             logger.warning("Rejected output file %s: %s", source_path, exc)
+            rejected[source_path] = str(exc)
+        except Exception as exc:
+            logger.exception("Could not resolve output file %s", source_path)
             rejected[source_path] = str(exc)
 
     def resolve_on_host(source_path: str) -> Path:

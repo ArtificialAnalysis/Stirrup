@@ -150,9 +150,20 @@ class ExecEnvToolProvider(Protocol):
     def bind(self, exec_env: ExecEnv) -> Self:
         """Return a copy with the same configuration that borrows ``exec_env``.
 
-        The copy does not enter or exit ``exec_env``; its owner does.
+        The copy does not enter or exit ``exec_env``; its owner does. A provider
+        that keeps mutable per-instance state (such as a table of running
+        processes) must give the copy its own, not share it through a shallow copy.
         """
         ...
+
+    @property
+    def allowed_commands(self) -> tuple[str, ...] | None:
+        """The regex patterns every command must match, or None for no allowlist.
+
+        A sub-agent that shares its parent's environment may only bind its own
+        provider if this is the parent's allowlist or a subset of it.
+        """
+        return None
 
     @abstractmethod
     async def __aenter__(self) -> Tool | list[Tool]:
@@ -231,6 +242,11 @@ class ShellToolProvider(ToolProvider, ExecEnvToolProvider):
     def exec_env(self) -> ExecEnv:
         """The environment commands run in."""
         return self._exec_env
+
+    @property
+    def allowed_commands(self) -> tuple[str, ...] | None:
+        """The allowlist patterns, or None when commands run through bash unrestricted."""
+        return tuple(self._allowed_commands) if self._allowed_commands is not None else None
 
     def bind(self, exec_env: ExecEnv) -> Self:
         """Return a copy that runs in ``exec_env`` without entering or exiting it."""

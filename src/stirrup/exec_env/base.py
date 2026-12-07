@@ -401,8 +401,16 @@ class ExecEnv(Protocol):
         False for an environment whose commands can reach the host (such as a
         local temp directory). Tool providers use it to turn on host-protecting
         guards by default.
+
+        The default fails safe: an environment whose files are on the host
+        (``host_path`` returns a path, or raises) counts as not isolated. A
+        host-backed environment whose commands still run in a sandbox, such as
+        a container with a bind mount, overrides this to return True.
         """
-        return True
+        try:
+            return self.host_path(".") is None
+        except Exception:
+            return False
 
     def host_path(self, path: str) -> Path | None:  # noqa: ARG002
         """Return the host filesystem path backing ``path``, or None if the environment is not host-backed.
@@ -418,9 +426,10 @@ class ExecEnv(Protocol):
         """Return this environment's native background-process runner, or None.
 
         Environments with a native background API override this and return the
-        same runner on every call. None means callers use ``ShellProcessRunner``,
-        which works on any environment; ``get_process_runner(env)`` makes that
-        choice.
+        same runner on every call. None means callers fall back to
+        ``ShellProcessRunner`` through ``get_process_runner(env)``. That runner is
+        not implemented yet, and will need ``bash``, ``setsid`` and ``ps`` in the
+        environment.
         """
         return None
 
@@ -431,6 +440,16 @@ class ExecEnv(Protocol):
         known root keep their structure relative to it.
         """
         return ()
+
+    async def prepare_output_sources(self, source_paths: list[str]) -> None:  # noqa: ARG002
+        """Prepare a batch of output sources before they are resolved and read.
+
+        ``save_output_files`` calls this once with every requested path, before
+        ``resolve_output_source``. Environments with a per-batch step override it
+        (Docker repairs file ownership with one command). It should not raise
+        for individual bad paths; ``resolve_output_source`` rejects those.
+        """
+        return None
 
     async def resolve_output_source(self, source_path: str) -> str:
         """Prepare an output source and return the path that is safe to read.

@@ -282,6 +282,31 @@ DEFAULT_SUB_AGENT_DESCRIPTION = "A sub agent that can be used to handle a contai
 AGENT_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
 
 
+def _check_shared_allowlist(parent: ExecEnvToolProvider | None, child: ExecEnvToolProvider, subagent_name: str) -> None:
+    """Raise if a sub-agent sharing its parent's env would allow more commands than the parent.
+
+    The sub-agent's own provider must have the parent's allowlist or a subset of
+    it. Patterns are compared as strings, since regex inclusion is undecidable in
+    general. A parent without an allowlist allows anything.
+    """
+    parent_allowed = parent.allowed_commands if parent is not None else None
+    if parent_allowed is None:
+        return
+    child_allowed = child.allowed_commands
+    if child_allowed is not None and set(child_allowed) <= set(parent_allowed):
+        return
+    extra = (
+        "it has no allowlist"
+        if child_allowed is None
+        else f"patterns not in the parent's: {sorted(set(child_allowed) - set(parent_allowed))}"
+    )
+    raise ValueError(
+        f"Sub-agent {subagent_name!r} shares its parent's exec env, but its {type(child).__name__} allows "
+        f"more commands than the parent's ({extra}). Give it the parent's allowed_commands or a subset, "
+        "or leave out its provider to use the parent's."
+    )
+
+
 class Agent[FinishParams: BaseModel, FinishMeta]:
     """Agent that executes tool-using loops with automatic context management.
 
@@ -892,6 +917,8 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                 template = exec_env_providers[0] if exec_env_providers else parent_state.exec_env_provider  # type: ignore[union-attr]
                 if shared_env is None or template is None:
                     raise RuntimeError("Expected the parent's exec_env and its provider to be set")
+                if exec_env_providers:
+                    _check_shared_allowlist(parent_state.exec_env_provider, template, self._name)  # type: ignore[union-attr]
                 provider = template.bind(shared_env)
                 state.exec_env_owned = False
                 logger.debug(
@@ -1142,6 +1169,10 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                             # SHARED EXEC ENV: Validate declared files in place before
                             # telling the parent they are available.
                             result = SaveOutputFilesResult()
+                            try:
+                                await state.exec_env.prepare_output_sources(list(dict.fromkeys(paths)))
+                            except Exception:
+                                logger.exception("[%s] SUBAGENT: Preparing shared output files failed", self._name)
                             for source_path in dict.fromkeys(paths):
                                 try:
                                     relative_path = _safe_output_relative_path(

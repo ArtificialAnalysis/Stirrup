@@ -29,9 +29,10 @@ has no host-visible filesystem and no absolute roots. Override them only when th
 
 | Method | Default | Override when |
 |--------|---------|---------------|
-| `isolated` | `True` | Commands can reach the host (return `False`; `ShellToolProvider` then guards absolute paths by default) |
+| `isolated` | `True`, or `False` when `host_path` returns a path (or raises) | Files are on the host but commands run in a sandbox, such as a container with a bind mount (return `True`) |
 | `host_path` | `None` | The environment's files are on the host, such as a temp directory or a bind mount |
 | `output_source_roots` | `()` | The environment has absolute paths, such as a container working directory |
+| `prepare_output_sources` | Does nothing | Files need a batch step before they can be read, such as repairing ownership |
 | `resolve_output_source` | Returns the path | Files need preparation before reading, or symlinks could escape the root |
 | `output_destination_identity` | Lexical check | Destination symlinks can be resolved |
 
@@ -160,9 +161,10 @@ or `DockerExecEnv`'s bind mount), override `host_path` to return the host path b
 the environment, and raise `ValueError` for paths that escape it. Transfers then copy on the host
 and keep file modes, instead of going through `read_file_bytes` / `write_file_bytes`.
 
-If commands run on the host rather than in a sandbox, also override `isolated` to return
-`False`. `ShellToolProvider` then turns on its absolute-path guard by default, and the Agent warns
-that the environment can access your local filesystem.
+A host-backed environment counts as not isolated by default: `ShellToolProvider` turns on its
+absolute-path guard, and the Agent warns that the environment can access your local filesystem.
+If commands still run in a sandbox (a container with a bind mount, like `DockerExecEnv`),
+override `isolated` to return `True`.
 
 ## Output Paths
 
@@ -204,20 +206,20 @@ filesystem-mutation detection are intentionally outside this contract.
 ## Background Processes (Optional)
 
 Background processes go through a [`ProcessRunner`][stirrup.exec_env.process.ProcessRunner]
-(`start`, `state`, `read_output` and `terminate`), which is separate from `ExecEnv`. Your
-environment does not need to implement anything: tool providers call
-[`get_process_runner(env)`][stirrup.exec_env.process.get_process_runner], which falls back to
-[`ShellProcessRunner`][stirrup.exec_env.process.ShellProcessRunner], a runner that works on any
-environment through `run_command` and files.
+(`start`, `state`, `read_output` and `terminate`), which is separate from `ExecEnv`.
+[`get_process_runner(env)`][stirrup.exec_env.process.get_process_runner] returns the
+environment's own runner, and otherwise falls back to
+[`ShellProcessRunner`][stirrup.exec_env.process.ShellProcessRunner], which will run processes
+through `run_command` and files so that environments don't have to implement process handling.
+`ShellProcessRunner` is not implemented yet (constructing it raises `NotImplementedError`), and
+it will need `bash`, `setsid` and `ps` in the environment.
 
 If your environment has a native background API, override `process_runner()` to return your own
 `ProcessRunner`, the same instance on every call, and terminate its remaining processes in
 `__aexit__`. See the `ProcessRunner` docstring for the rest of the contract (combined output
 stream, bounded retention, and `ProcessOperationError` for a failed operation on a healthy
 environment). Output previews and truncation are the tool provider's job, not the runner's.
-
-`ShellProcessRunner` is not implemented yet, and none of the built-in environments override
-`process_runner()` yet.
+None of the built-in environments has a native runner yet.
 
 ## Migrating from CodeExecToolProvider
 

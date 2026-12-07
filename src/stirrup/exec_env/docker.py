@@ -435,6 +435,11 @@ class DockerExecEnv(ExecEnv):
 
         return host_path
 
+    @property
+    def isolated(self) -> bool:
+        """True: files are bind-mounted from the host, but commands run inside the container."""
+        return True
+
     def host_path(self, path: str) -> Path:
         """Return the host path for ``path``; the working directory is bind-mounted from the host."""
         return self._container_path_to_host(path)
@@ -719,25 +724,35 @@ class DockerExecEnv(ExecEnv):
                 quoted_paths = " ".join(shlex.quote(path) for path in dict.fromkeys(container_paths))
                 quoted_root = shlex.quote(container_root.as_posix())
                 chown_cmd = (
-                    f"root_path=$(realpath -e -- {quoted_root}) || exit 0\n"
+                    "failed=0\n"
+                    f"root_path=$(realpath -e -- {quoted_root}) || exit 1\n"
                     f"for source_path in {quoted_paths}; do\n"
                     '  resolved_path=$(realpath -e -- "$source_path") || continue\n'
                     '  case "$resolved_path" in "$root_path"/*) ;; *) continue ;; esac\n'
                     '  [ -f "$resolved_path" ] || continue\n'
-                    f'  chown {host_uid}:{host_gid} -- "$resolved_path" 2>/dev/null || true\n'
+                    f'  chown {host_uid}:{host_gid} -- "$resolved_path" || failed=1\n'
                     "  parent_path=${resolved_path%/*}\n"
                     '  while [ "$parent_path" != "$root_path" ]; do\n'
                     '    case "$parent_path" in "$root_path"/*) ;; *) break ;; esac\n'
-                    f'    chown {host_uid}:{host_gid} -- "$parent_path" 2>/dev/null || true\n'
+                    f'    chown {host_uid}:{host_gid} -- "$parent_path" || failed=1\n'
                     "    parent_path=${parent_path%/*}\n"
                     "  done\n"
-                    "done"
+                    "done\n"
+                    'exit "$failed"'
                 )
-                await self.run_command(chown_cmd, timeout=10)
+                result = await self.run_command(chown_cmd, timeout=10)
             else:
                 # Fix all files in working directory
-                chown_cmd = f"chown -R {host_uid}:{host_gid} {shlex.quote(self._working_dir)} 2>/dev/null || true"
-                await self.run_command(chown_cmd, timeout=10)
+                chown_cmd = f"chown -R {host_uid}:{host_gid} {shlex.quote(self._working_dir)}"
+                result = await self.run_command(chown_cmd, timeout=10)
+
+            if result.exit_code != 0 or result.error_kind is not None:
+                logger.warning(
+                    "Failed to fix file ownership (exit %s, %s): %s",
+                    result.exit_code,
+                    result.error_kind,
+                    (result.stderr or result.stdout).strip()[:500],
+                )
 
         except Exception as exc:
             # Don't fail the operation if chown fails, just log warning
@@ -750,10 +765,18 @@ class DockerExecEnv(ExecEnv):
             roots += (OutputSourceRoot.for_host(self._temp_dir),)
         return roots
 
+    async def prepare_output_sources(self, source_paths: list[str]) -> None:
+        """Repair host access to every requested file with one command in the container."""
+        if source_paths:
+            await self._fix_file_ownership(source_paths)
+
     async def resolve_output_source(self, source_path: str) -> str:
-        """Repair host access and require a regular file inside the mounted root."""
+        """Require a regular file inside the mounted root.
+
+        Files written by the container may be unreadable on the host until
+        ``prepare_output_sources`` has repaired their ownership.
+        """
         _safe_output_relative_path(source_path, source_roots=self.output_source_roots())
-        await self._fix_file_ownership([source_path])
 
         host_path = self._container_path_to_host(source_path)
         if not host_path.exists():

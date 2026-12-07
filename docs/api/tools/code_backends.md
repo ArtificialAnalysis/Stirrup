@@ -126,6 +126,6 @@ implemented yet, and none of the built-in environments have a native runner yet.
 `LocalCodeExecToolProvider`, `DockerCodeExecToolProvider` and `E2BCodeExecToolProvider` in
 `stirrup.tools.code_backends` are deprecated shims: `ShellToolProvider` subclasses that build
 their environment from the old constructor arguments and emit a `DeprecationWarning`.
-`CodeExecToolProvider` is a deprecated alias of `ExecEnvToolProvider`; custom backends should
-implement `ExecEnv` instead (see [Custom Execution Environments](../../extending/code_backends.md)).
+`CodeExecToolProvider` is now an alias of `ExecEnvToolProvider`, so subclasses of the old class no
+longer work; custom backends must implement `ExecEnv` instead (see [Custom Execution Environments](../../extending/code_backends.md)).
 See the [migration table](../../guides/code-execution.md#migrating-from-the-codeexectoolprovider-classes).

@@ -48,7 +48,8 @@ from stirrup.tools.shell import (
 from stirrup.tools.view_image import ViewImageParams, read_image, view_image_tool
 
 CodeExecToolProvider = ExecEnvToolProvider
-"""Deprecated alias. Custom backends should implement ``stirrup.exec_env.ExecEnv`` instead."""
+"""Kept so imports still work. Subclasses of the old class no longer instantiate: custom
+backends must implement ``stirrup.exec_env.ExecEnv`` instead."""
 
 
 def _as_exec_env(env: "ExecEnv | ExecEnvToolProvider | None") -> ExecEnv | None:
@@ -77,6 +78,21 @@ class LegacyCodeExecToolProvider(ShellToolProvider):
         if exec_env is None or name.startswith("__"):
             raise AttributeError(name)
         return getattr(exec_env, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:  # noqa: ANN401
+        # Writes go where reads come from: an attribute that only the environment
+        # has (such as ``_client`` on Docker) is set on the environment, so code
+        # written against the old providers still reaches it.
+        exec_env = self.__dict__.get("_exec_env")
+        if (
+            exec_env is not None
+            and name not in self.__dict__
+            and not hasattr(type(self), name)
+            and hasattr(exec_env, name)
+        ):
+            setattr(exec_env, name, value)
+            return
+        super().__setattr__(name, value)
 
     @property
     def temp_dir(self) -> Path | None:

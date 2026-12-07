@@ -2,11 +2,12 @@
 
 A ``ProcessRunner`` starts commands that keep running after the call returns,
 reports on them and stops them. An environment with a native background API
-(such as E2B's background commands, or a local subprocess) returns its own
-runner from ``ExecEnv.process_runner()``. Every other environment gets
-``ShellProcessRunner``, which runs processes through ``run_command`` and files,
-so no environment has to implement anything to support background processes.
-``get_process_runner(env)`` picks the right one.
+(such as E2B's background commands, or a local subprocess) can return its own
+runner from ``ExecEnv.process_runner()``; none of the built-in environments
+do yet. Every other environment is meant to get ``ShellProcessRunner``, which
+will run processes through ``run_command`` and files, so environments do not
+have to implement process handling. ``ShellProcessRunner`` is not implemented
+yet. ``get_process_runner(env)`` picks the right one.
 
 Runners hold no model-facing behaviour: tool providers own yield times, output
 previews and formatting.
@@ -139,24 +140,30 @@ class ProcessRunner(Protocol):
 
 
 _SHELL_RUNNER_NOT_IMPLEMENTED = (
-    "ShellProcessRunner is not implemented yet; it will come from the shell-based background execution provider (#120)."
+    "ShellProcessRunner is not implemented yet, so background processes need an environment "
+    "with a native runner (ExecEnv.process_runner())."
 )
 
 
 class ShellProcessRunner(ProcessRunner):
     """The default ProcessRunner: background processes through ``run_command`` and files.
 
-    Works on any ExecEnv whose commands run in a POSIX shell with ``bash``,
-    ``setsid`` and ``ps``. It keeps per-process state, so create one per tool
-    provider and reuse it.
+    Will work on any ExecEnv whose commands run in a POSIX shell with
+    ``bash``, ``setsid`` and ``ps``. It keeps per-process state, so create one
+    per tool provider and reuse it.
 
-    Not implemented yet: this class fixes the shape, and the implementation
-    will come from the shell-based background execution provider (#120).
+    Not implemented yet: this class fixes the shape, and constructing it
+    raises ``NotImplementedError`` so nothing can mistake it for a working runner.
     """
 
     def __init__(self, exec_env: ExecEnv) -> None:
-        """Run background processes in ``exec_env``, which must already be entered when used."""
+        """Run background processes in ``exec_env``, which must already be entered when used.
+
+        Raises:
+            NotImplementedError: Always, until the runner is implemented.
+        """
         self._exec_env = exec_env
+        raise NotImplementedError(_SHELL_RUNNER_NOT_IMPLEMENTED)
 
     @property
     def exec_env(self) -> ExecEnv:
@@ -181,5 +188,9 @@ def get_process_runner(exec_env: ExecEnv) -> ProcessRunner:
 
     Call it once per tool provider and keep the result: a ShellProcessRunner
     only knows about the processes it started.
+
+    Raises:
+        NotImplementedError: If the environment has no native runner, until
+            ShellProcessRunner is implemented.
     """
     return exec_env.process_runner() or ShellProcessRunner(exec_env)

@@ -204,7 +204,8 @@ parent = Agent(
 When sharing, the sub-agent binds a tool provider to the parent's environment:
 
 - If the sub-agent has its own exec env tool provider, that provider is bound to the parent's environment. Its configuration (allowlist, timeout, tool name and description) is kept; the environment it was constructed with is never entered.
-- Otherwise the parent's provider is bound, so the sub-agent gets the same tools as the parent.
+- If the parent's provider has an allowlist, the sub-agent's own provider must have the same allowlist or a subset of its patterns (compared as strings). Otherwise the sub-agent fails to start and the parent gets an error result, so a sub-agent can't run commands in the parent's environment that the parent couldn't.
+- Otherwise the parent's provider is bound, so the sub-agent gets the parent's exec env tools (such as `code_exec`) with the parent's configuration.
 
 The sub-agent never starts or stops the shared environment; the parent does. `share_parent_exec_env` only takes effect when the agent runs as a sub-agent and the parent has an execution environment.
 

@@ -6,14 +6,25 @@ Code execution is split into two layers: an execution environment (`ExecEnv`), w
 run and files live, and a tool provider (`ShellToolProvider`), which turns an environment into
 the `code_exec` tool and owns the model-facing policy.
 
+### BREAKING
+
+- `CodeExecToolProvider` is now an alias of the `ExecEnvToolProvider` protocol, so custom
+  backends that subclassed it fail to instantiate (`bind` and `exec_env` are abstract), and the
+  `_prepare_command`, `upload_files` and `save_output_files` defaults they relied on are gone.
+  Migrate by implementing `ExecEnv` and wrapping it in `ShellToolProvider`; see "Migrating from
+  CodeExecToolProvider" in the custom environment guide.
+
 ### Added
 
 - `stirrup.exec_env`: the `ExecEnv` protocol (`run_command(cmd: str | list[str], *, timeout,
   workdir)`, `read_file_bytes` / `write_file_bytes`, `file_exists`, `is_directory`,
-  `list_files`, and overridable `isolated`, `host_path` and output-path hooks), with
+  `list_files`, and overridable `isolated`, `host_path`, `process_runner` and output-path hooks
+  including `prepare_output_sources`), with
   `LocalExecEnv`, `DockerExecEnv` (`stirrup.exec_env.docker`) and `E2BExecEnv`
   (`stirrup.exec_env.e2b`). Environments are async context managers and can be used without an
-  Agent.
+  Agent. `isolated` defaults to `False` for an environment whose files are on the host
+  (`host_path` returns a path), so a custom host-backed environment gets the absolute-path guard
+  and the local-filesystem warning unless it opts out.
 - `upload_files(dest_env, *paths, source=None, dest_dir=None)` and
   `save_output_files(source_env, paths, output_dir, *, dest=None)` in `stirrup.exec_env`: file
   transfer as free functions over any `ExecEnv`, including between two environments.
@@ -27,9 +38,10 @@ the `code_exec` tool and owns the model-facing policy.
   environment.
 - `ProcessRunner` protocol (`stirrup.exec_env.process`) for background processes, kept separate
   from `ExecEnv`. `ExecEnv.process_runner()` returns an environment's native runner (default
-  `None`), and `get_process_runner(env)` falls back to `ShellProcessRunner`, which works over any
-  environment's `run_command`. Contract only: `ShellProcessRunner` is not implemented yet and no
-  built-in environment has a native runner.
+  `None`), and `get_process_runner(env)` falls back to `ShellProcessRunner`, which will run
+  processes over an environment's `run_command` (needing `bash`, `setsid` and `ps`). Contract
+  only: `ShellProcessRunner` is not implemented yet and raises `NotImplementedError` when
+  constructed, and no built-in environment has a native runner.
 - `read_image` and `view_image_tool` in `stirrup.tools.view_image`.
 
 - `Agent(max_cumulative_output_tokens=...)`: a limit on the agent's total output tokens across
@@ -55,7 +67,11 @@ the `code_exec` tool and owns the model-facing policy.
 - With `share_parent_exec_env=True`, a sub-agent binds its own exec env tool provider to the
   parent's environment, keeping its own configuration (allowlist, timeout, tool name and
   description), or binds the parent's provider if it has none. Previously a shared sub-agent
-  always got the parent's `code_exec` tool.
+  always got the parent's `code_exec` tool. If the parent's provider has an allowlist, the
+  sub-agent's own provider must have the same patterns or a subset of them, or the sub-agent
+  fails to start.
+- Docker output saving repairs file ownership with one command per save instead of one per file,
+  and logs a warning when the repair fails.
 - The `DockerExecEnv` and `E2BExecEnv` constructors have no `allowed_commands`; pass it to
   `ShellToolProvider`. `shell_timeout` is renamed `default_timeout` on the environments; use
   `timeout` on `ShellToolProvider` for the timeout the model's commands get.
@@ -69,9 +85,8 @@ the `code_exec` tool and owns the model-facing policy.
   `ShellToolProvider(DockerExecEnv.from_image("x"), allowed_commands=[...])`, and
   `E2BCodeExecToolProvider(template=...)` to `ShellToolProvider(E2BExecEnv(template=...))`. The
   shims' `upload_files` / `save_output_files(..., dest_env=...)` methods map to the free
-  functions in `stirrup.exec_env`.
-- `CodeExecToolProvider` is a deprecated alias of `ExecEnvToolProvider`. Custom backends that
-  subclassed it must migrate: implement `ExecEnv` and wrap it in `ShellToolProvider`.
+  functions in `stirrup.exec_env`. Other attributes, read or written, go through to the
+  environment.
 
 ## v0.2.1 (2026-10-22)
 
