@@ -79,12 +79,17 @@ provider = ShellToolProvider(E2BExecEnv())
       members:
         - __init__
 
-## ProcessExecEnv
+## Background Processes
 
-An opt-in protocol for environments that can run commands in the background. Stirrup defines the
-contract only; none of the built-in environments implement it yet.
+`get_process_runner(env)` returns the environment's native `ProcessRunner` if
+`env.process_runner()` gives one, and a `ShellProcessRunner` otherwise. `ShellProcessRunner` is not
+implemented yet, and none of the built-in environments have a native runner yet.
 
-::: stirrup.exec_env.process.ProcessExecEnv
+::: stirrup.exec_env.process.ProcessRunner
+
+::: stirrup.exec_env.process.get_process_runner
+
+::: stirrup.exec_env.process.ShellProcessRunner
 
 ::: stirrup.exec_env.process.ProcessHandle
 

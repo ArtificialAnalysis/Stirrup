@@ -25,8 +25,11 @@ the `code_exec` tool and owns the model-facing policy.
 - `ExecEnvToolProvider` protocol: a tool provider whose tools act on one environment, with an
   `exec_env` property and `bind(env)`, which returns a copy that borrows an already-entered
   environment.
-- `ProcessExecEnv` protocol (`stirrup.exec_env.process`) for environments that run background
-  processes. Contract only; no built-in environment implements it yet.
+- `ProcessRunner` protocol (`stirrup.exec_env.process`) for background processes, kept separate
+  from `ExecEnv`. `ExecEnv.process_runner()` returns an environment's native runner (default
+  `None`), and `get_process_runner(env)` falls back to `ShellProcessRunner`, which works over any
+  environment's `run_command`. Contract only: `ShellProcessRunner` is not implemented yet and no
+  built-in environment has a native runner.
 - `read_image` and `view_image_tool` in `stirrup.tools.view_image`.
 
 - `Agent(max_cumulative_output_tokens=...)`: a limit on the agent's total output tokens across

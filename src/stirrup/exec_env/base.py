@@ -15,7 +15,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath
 from stat import S_IMODE
-from typing import Protocol, Self, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
+
+if TYPE_CHECKING:
+    from stirrup.exec_env.process import ProcessRunner
 
 logger = logging.getLogger(__name__)
 
@@ -408,6 +411,16 @@ class ExecEnv(Protocol):
         container) return a path so transfers can copy on the host and keep
         file modes. Implementations that return a path must reject paths that
         escape the environment with ``ValueError``.
+        """
+        return None
+
+    def process_runner(self) -> "ProcessRunner | None":
+        """Return this environment's native background-process runner, or None.
+
+        Environments with a native background API override this and return the
+        same runner on every call. None means callers use ``ShellProcessRunner``,
+        which works on any environment; ``get_process_runner(env)`` makes that
+        choice.
         """
         return None
 

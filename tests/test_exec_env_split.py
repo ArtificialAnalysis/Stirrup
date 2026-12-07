@@ -10,7 +10,16 @@ import pytest
 from stirrup.constants import DEFAULT_FINISH_TOOL_NAME
 from stirrup.core.agent import Agent, SubAgentParams
 from stirrup.core.models import AssistantMessage, TextBlock, TokenUsage, Tool, ToolCall, ToolResult
-from stirrup.exec_env import CommandResult, ExecEnv, LocalExecEnv, ProcessExecEnv, save_output_files, upload_files
+from stirrup.exec_env import (
+    CommandResult,
+    ExecEnv,
+    LocalExecEnv,
+    ProcessRunner,
+    ShellProcessRunner,
+    get_process_runner,
+    save_output_files,
+    upload_files,
+)
 from stirrup.tools.finish import SIMPLE_FINISH_TOOL
 from stirrup.tools.shell import CodeExecutionParams, ExecEnvToolProvider, ShellToolProvider
 from tests.test_agent import UNVALIDATED_FINISH_TOOL, MockLLMClient
@@ -79,9 +88,23 @@ class TestExecEnvProtocol:
         assert env.host_path("x") is None
         assert env.output_source_roots() == ()
 
-    def test_process_exec_env_is_opt_in(self) -> None:
-        assert not isinstance(LocalExecEnv(), ProcessExecEnv)
-        assert not isinstance(_RecordingEnv(), ProcessExecEnv)
+    def test_process_runner_defaults_to_shell(self) -> None:
+        env = _RecordingEnv()
+        assert env.process_runner() is None
+        assert LocalExecEnv().process_runner() is None
+        runner = get_process_runner(env)
+        assert isinstance(runner, ShellProcessRunner)
+        assert isinstance(runner, ProcessRunner)
+        assert runner.exec_env is env
+
+    def test_native_process_runner_is_preferred(self) -> None:
+        native = ShellProcessRunner(_RecordingEnv())
+
+        class _NativeEnv(_RecordingEnv):
+            def process_runner(self) -> ProcessRunner:
+                return native
+
+        assert get_process_runner(_NativeEnv()) is native
 
     def test_local_env_is_not_isolated(self) -> None:
         assert not LocalExecEnv().isolated

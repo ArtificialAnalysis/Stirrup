@@ -203,12 +203,21 @@ filesystem-mutation detection are intentionally outside this contract.
 
 ## Background Processes (Optional)
 
-[`ProcessExecEnv`][stirrup.exec_env.process.ProcessExecEnv] extends `ExecEnv` with background
-processes: `start_process`, `process_state`, `read_process_output` and `terminate_process`. It is
-opt-in; implement it only if your environment can run commands that outlive the call. Stirrup
-currently defines the contract only: none of the built-in environments or tool providers use it
-yet. See its docstrings for the contract (combined output stream, bounded retention, termination
-on exit, and `ProcessOperationError` for a failed operation on a healthy environment).
+Background processes go through a [`ProcessRunner`][stirrup.exec_env.process.ProcessRunner]
+(`start`, `state`, `read_output` and `terminate`), which is separate from `ExecEnv`. Your
+environment does not need to implement anything: tool providers call
+[`get_process_runner(env)`][stirrup.exec_env.process.get_process_runner], which falls back to
+[`ShellProcessRunner`][stirrup.exec_env.process.ShellProcessRunner], a runner that works on any
+environment through `run_command` and files.
+
+If your environment has a native background API, override `process_runner()` to return your own
+`ProcessRunner`, the same instance on every call, and terminate its remaining processes in
+`__aexit__`. See the `ProcessRunner` docstring for the rest of the contract (combined output
+stream, bounded retention, and `ProcessOperationError` for a failed operation on a healthy
+environment). Output previews and truncation are the tool provider's job, not the runner's.
+
+`ShellProcessRunner` is not implemented yet, and none of the built-in environments override
+`process_runner()` yet.
 
 ## Migrating from CodeExecToolProvider
 
