@@ -4,6 +4,11 @@
 
 ### Added
 
+- `Agent(include_preamble=False)`: leaves out the system prompt's preamble, the sentence giving the agent's
+  role, the `max_turns` it has to finish in and the instruction to call a finish tool last, for a caller that
+  states them in `system_prompt`. For a run spread over several sessions, such as one resumed from history,
+  whose prompt should state the whole run's budget rather than one session's `max_turns`. The default, `True`,
+  keeps it.
 - `Agent(max_cumulative_output_tokens=...)`: a limit on the agent's total output tokens across
   all turns of the run, reasoning included, that works like `max_turns`. Once
   `output_tokens_remaining_warning_threshold` (default 50,000) or fewer remain, each turn's

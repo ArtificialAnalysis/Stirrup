@@ -20,6 +20,7 @@ agent = Agent(
     max_turns=30,                                         # (default: 30) Max iterations before stopping
     max_cumulative_output_tokens=None,                    # (default: None) Max total output tokens across the run
     system_prompt="You are an agent specializing in ...", # (default: None) Instructions prepended to runs
+    include_preamble=True,                                # (default: True) Open with the role, max_turns and finish tool
     tools=None,                                           # (default: default_tools()) Available tools
     finish_tool=None,                                     # (default: SIMPLE_FINISH_TOOL) Completion signal(s)
     context_summarization_cutoff=0.7,                     # (default: 0.7) Context % before summarization
@@ -40,6 +41,7 @@ agent = Agent(
     | `max_turns` | `int` | `30` | Maximum turns before stopping |
     | `max_cumulative_output_tokens` | `int \| None` | `None` | Maximum total output tokens across all turns of the run, reasoning included, before stopping; compaction summaries are not counted; `None` means no limit |
     | `system_prompt` | `str \| None` | `None` | System prompt prepended to runs |
+    | `include_preamble` | `bool` | `True` | Open the system prompt with the preamble: the role, `max_turns` and calling a finish tool last. `False` leaves it out for `system_prompt` to state |
     | `tools` | `list[Tool \| ToolProvider] \| None` | `default_tools()` | Available tools |
     | `finish_tool` | `Tool \| list[Tool]` | `SIMPLE_FINISH_TOOL` | Tool(s) to signal completion |
     | `context_summarization_cutoff` | `float` | `0.7` | Context % before summarization |

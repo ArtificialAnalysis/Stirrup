@@ -38,7 +38,7 @@ from stirrup.core.models import (
     UserMessage,
     joined_text,
 )
-from stirrup.prompts import MESSAGE_SUMMARIZER
+from stirrup.prompts import BASE_SYSTEM_PROMPT_TEMPLATE, MESSAGE_SUMMARIZER
 from stirrup.tools import default_tools
 from stirrup.tools.finish import SIMPLE_FINISH_TOOL, FinishParams
 
@@ -56,6 +56,7 @@ class MockLLMClient(LLMClient):
         self.call_count = 0
         self._context_window_tokens = max_tokens if context_window_tokens is None else context_window_tokens
         self.tools_seen: list[dict[str, Tool]] = []
+        self.messages_seen: list[list[ChatMessage]] = []
 
     @property
     def model_slug(self) -> str:
@@ -65,8 +66,9 @@ class MockLLMClient(LLMClient):
     def context_window_tokens(self) -> int:
         return self._context_window_tokens
 
-    async def generate(self, messages: list[ChatMessage], tools: dict[str, Tool]) -> AssistantMessage:  # noqa: ARG002
+    async def generate(self, messages: list[ChatMessage], tools: dict[str, Tool]) -> AssistantMessage:
         self.tools_seen.append(tools)
+        self.messages_seen.append(list(messages))
         response = self.responses[self.call_count]
         self.call_count += 1
         if isinstance(response, Exception):
@@ -343,6 +345,47 @@ async def test_finish_without_arguments_completes_the_run(arguments: str) -> Non
 
     assert finish_params == DefaultedParams(reason="task complete")
     assert [message.success for message in tool_messages] == [True]
+
+
+def _finish_now() -> AssistantMessage:
+    return AssistantMessage(
+        blocks=[
+            ToolCall(
+                name=DEFAULT_FINISH_TOOL_NAME,
+                arguments='{"reason": "done", "paths": []}',
+                tool_call_id="call_1",
+            )
+        ],
+        token_usage=TokenUsage(input=1, answer=1),
+    )
+
+
+async def _system_prompt(system_prompt: str, *, include_preamble: bool = True) -> str:
+    client = MockLLMClient([_finish_now()])
+    agent = Agent(
+        client=client,
+        name="test-agent",
+        max_turns=5,
+        tools=[],
+        finish_tool=SIMPLE_FINISH_TOOL,
+        system_prompt=system_prompt,
+        include_preamble=include_preamble,
+    )
+    async with agent.session() as session:
+        await session.run("Do the task")
+    message = client.messages_seen[0][0]
+    assert isinstance(message, SystemMessage)
+    return str(message.content)
+
+
+async def test_the_preamble_can_be_left_out_for_the_caller_to_state() -> None:
+    preamble = BASE_SYSTEM_PROMPT_TEMPLATE.format(max_turns=5)
+    included = await _system_prompt("You have 5000 steps in total.")
+    left_out = await _system_prompt("You have 5000 steps in total.", include_preamble=False)
+
+    assert included.startswith(preamble)
+    assert left_out == included.removeprefix(preamble).lstrip()
+    assert left_out.endswith("You have 5000 steps in total.")
 
 
 async def test_agent_max_turns() -> None:
