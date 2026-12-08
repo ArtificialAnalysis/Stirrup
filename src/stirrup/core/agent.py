@@ -314,6 +314,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         max_turns: int = ...,
         max_cumulative_output_tokens: int | None = ...,
         system_prompt: str | None = ...,
+        include_preamble: bool = ...,
         tools: list[Tool | ToolProvider] | None = ...,
         finish_tool: None = None,
         context_summarization_cutoff: float = ...,
@@ -336,6 +337,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         max_turns: int = ...,
         max_cumulative_output_tokens: int | None = ...,
         system_prompt: str | None = ...,
+        include_preamble: bool = ...,
         tools: list[Tool | ToolProvider] | None = ...,
         finish_tool: Tool[FinishParams, FinishMeta],
         context_summarization_cutoff: float = ...,
@@ -358,6 +360,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         max_turns: int = ...,
         max_cumulative_output_tokens: int | None = ...,
         system_prompt: str | None = ...,
+        include_preamble: bool = ...,
         tools: list[Tool | ToolProvider] | None = ...,
         finish_tool: list[Tool],
         context_summarization_cutoff: float = ...,
@@ -379,6 +382,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         max_turns: int = AGENT_MAX_TURNS,
         max_cumulative_output_tokens: int | None = None,
         system_prompt: str | None = None,
+        include_preamble: bool = True,
         tools: list[Tool | ToolProvider] | None = None,
         finish_tool: Tool[FinishParams, FinishMeta] | list[Tool] | None = None,
         # Agent options
@@ -408,6 +412,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                                           turns only, like max_turns; compaction summaries are not
                                           counted. None (default) means no limit.
             system_prompt: System prompt to prepend to all runs (when using string prompts)
+            include_preamble: Open the system prompt with the preamble: the agent's role, the max_turns it has
+                              to finish in and the instruction to call a finish tool last. False leaves it out,
+                              for a caller that states them in system_prompt; the rest is added as usual.
             tools: List of Tools and/or ToolProviders available to the agent.
                    If None, uses default_tools(). ToolProviders are automatically
                    set up and torn down by Agent.session().
@@ -460,6 +467,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         self._max_turns = max_turns
         self._max_cumulative_output_tokens = max_cumulative_output_tokens
         self._system_prompt = system_prompt
+        self._include_preamble = include_preamble
         self._tools = tools if tools is not None else default_tools()
         self._finish_tools: dict[str, Tool[Any, Any]] = _normalize_finish_tools(finish_tool)
         self._context_summarization_cutoff = context_summarization_cutoff
@@ -740,8 +748,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
 
         parts: list[str] = []
 
-        # Base prompt with max_turns
-        parts.append(BASE_SYSTEM_PROMPT_TEMPLATE.format(max_turns=self._max_turns))
+        # Preamble: the role, max_turns and the finish tool
+        if self._include_preamble:
+            parts.append(BASE_SYSTEM_PROMPT_TEMPLATE.format(max_turns=self._max_turns))
         if self._max_cumulative_output_tokens is not None:
             parts.append(
                 f" You may use at most {self._max_cumulative_output_tokens:,} output tokens in total across all turns, reasoning included."
@@ -774,7 +783,7 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
         if self._system_prompt:
             parts.append(f"\n\nFollow these instructions from the User:\n{self._system_prompt}")
 
-        return "".join(parts)
+        return "".join(parts).lstrip()
 
     def _collect_agents_without_code_exec(self) -> list[str]:
         """Collect names of agents (including self and sub-agents) that lack a code execution tool."""
