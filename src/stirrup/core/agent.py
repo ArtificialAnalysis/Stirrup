@@ -1203,6 +1203,9 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
                                 state.depth,
                             )
         finally:
+            self._current_task_hash = None
+            self._current_run_state = None
+
             # Restore original signal handler (root agent only)
             if hasattr(self, "_original_sigint"):
                 signal.signal(signal.SIGINT, self._original_sigint)
@@ -1533,6 +1536,10 @@ class Agent[FinishParams: BaseModel, FinishMeta]:
             session_state.finish_params = None
             session_state.run_metadata = {}
             session_state.output_files_result = None
+
+        # Clear any cache state from an earlier run before preparing this run
+        self._current_task_hash = None
+        self._current_run_state = None
 
         # Compute task hash for caching/resume
         task_hash = compute_task_hash(init_msgs)

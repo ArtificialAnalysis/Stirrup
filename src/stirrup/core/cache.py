@@ -309,6 +309,29 @@ class CacheState:
         )
 
 
+def _count_cached_turns(data: dict[str, Any]) -> int:
+    """Count accepted assistant turns in serialized cache data.
+
+    Derives turn count from ``full_msg_history`` and ``msgs`` without full message
+    deserialization, matching ``_count_turns_and_output_tokens`` in ``agent.py``.
+    Falls back to a legacy top-level ``turn`` integer if present and no assistant
+    messages are recorded.
+    """
+    msgs = data.get("msgs")
+    full_msg_history = data.get("full_msg_history")
+    turns = 0
+    if isinstance(full_msg_history, list):
+        for group in full_msg_history:
+            if isinstance(group, list):
+                turns += sum(1 for msg in group if isinstance(msg, dict) and msg.get("role") == "assistant")
+    if isinstance(msgs, list):
+        turns += sum(1 for msg in msgs if isinstance(msg, dict) and msg.get("role") == "assistant")
+    if turns > 0 or "turn" not in data:
+        return turns
+    legacy_turn = data.get("turn", 0)
+    return legacy_turn if isinstance(legacy_turn, int) and not isinstance(legacy_turn, bool) else 0
+
+
 class CacheManager:
     """Manages cache operations for agent sessions.
 
@@ -383,19 +406,10 @@ class CacheManager:
             logger.info("Saved cache state to %s", state_file)
         except Exception as e:
             logger.exception("Failed to save cache state: %s", e)
-            # Try direct write as fallback
-            try:
-                logger.warning("Attempting direct write as fallback")
-                with open(state_file, "w", encoding="utf-8") as f:
-                    json.dump(state_data, f, indent=2, ensure_ascii=False)
-                    f.flush()
-                    os.fsync(f.fileno())
-                logger.info("Fallback write succeeded to %s", state_file)
-            except Exception as e2:
-                logger.exception("Fallback write also failed: %s", e2)
-            # Clean up temp file if it exists
-            if temp_file.exists():
-                temp_file.unlink()
+            temp_file.unlink(missing_ok=True)
+            raise
+        except BaseException:
+            temp_file.unlink(missing_ok=True)
             raise
 
         # Copy execution environment files if provided
@@ -496,9 +510,11 @@ class CacheManager:
         try:
             with open(state_file, encoding="utf-8") as f:
                 data = json.load(f)
+            if not isinstance(data, dict):
+                return None
             return {
                 "task_hash": task_hash,
-                "turn": data.get("turn", 0),
+                "turn": _count_cached_turns(data),
                 "timestamp": data.get("timestamp", ""),
                 "agent_name": data.get("agent_name", ""),
                 "has_files": self._get_files_dir(task_hash).exists(),

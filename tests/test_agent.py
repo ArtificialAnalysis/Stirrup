@@ -2408,3 +2408,120 @@ def test_agents_do_not_share_default_tool_instances() -> None:
 
     assert [type(tool) for tool in first._tools] == [type(tool) for tool in second._tools]  # noqa: SLF001
     assert all(a is not b for a, b in zip(first._tools, second._tools, strict=True))  # noqa: SLF001
+
+
+async def test_reused_agent_session_does_not_overwrite_second_task_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exiting a session must clear cached run state so a later session cannot overwrite another task's cache."""
+    from stirrup.core.cache import CacheManager, compute_task_hash
+
+    monkeypatch.setattr("stirrup.core.cache.DEFAULT_CACHE_DIR", tmp_path)
+
+    cache_manager = CacheManager(cache_base_dir=tmp_path)
+    task2_prompt = "second cached task"
+    task2_hash = compute_task_hash(task2_prompt)
+    task2_state = CacheState(
+        msgs=[
+            UserMessage(content=task2_prompt),
+            AssistantMessage(
+                blocks=[TextBlock(text="task 2 progress")],
+                token_usage=TokenUsage(input=20, answer=10),
+            ),
+        ],
+        full_msg_history=[],
+        task_hash=task2_hash,
+        agent_name="reused-agent",
+    )
+    cache_manager.save_state(task2_hash, task2_state)
+
+    agent = Agent(
+        client=MockLLMClient(
+            [
+                AssistantMessage(
+                    blocks=[TextBlock(text="task 1 step")],
+                    token_usage=TokenUsage(input=10, answer=5),
+                ),
+            ]
+        ),
+        name="reused-agent",
+        max_turns=1,
+        tools=[],
+    )
+
+    # Session 1 stops at max_turns without finishing, leaving cache for task 1
+    async with agent.session(cache_on_interrupt=True) as session:
+        finish_params, _, _ = await session.run("first task")
+        assert finish_params is None
+
+    assert agent._current_task_hash is None  # noqa: SLF001
+    assert agent._current_run_state is None  # noqa: SLF001
+
+    # Session 2 resumes task 2, which is already at max_turns and exits before entering the loop
+    async with agent.session(resume=True, cache_on_interrupt=True) as session:
+        finish_params, _, _ = await session.run(task2_prompt)
+        assert finish_params is None
+
+    restored_task2 = cache_manager.load_state(task2_hash)
+    assert restored_task2 is not None
+    assert restored_task2.task_hash == task2_hash
+    assert restored_task2.msgs[0].content == task2_prompt
+
+
+async def test_second_run_in_same_session_does_not_overwrite_second_task_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starting a new run() in the same session must clear the previous run's cached state."""
+    from stirrup.core.cache import CacheManager, compute_task_hash
+
+    monkeypatch.setattr("stirrup.core.cache.DEFAULT_CACHE_DIR", tmp_path)
+
+    cache_manager = CacheManager(cache_base_dir=tmp_path)
+    task2_prompt = "second cached task in same session"
+    task2_hash = compute_task_hash(task2_prompt)
+    task2_state = CacheState(
+        msgs=[
+            UserMessage(content=task2_prompt),
+            AssistantMessage(
+                blocks=[TextBlock(text="task 2 progress")],
+                token_usage=TokenUsage(input=20, answer=10),
+            ),
+        ],
+        full_msg_history=[],
+        task_hash=task2_hash,
+        agent_name="same-session-agent",
+    )
+    cache_manager.save_state(task2_hash, task2_state)
+
+    agent = Agent(
+        client=MockLLMClient(
+            [
+                AssistantMessage(
+                    blocks=[
+                        TextBlock(text="finished task 1"),
+                        ToolCall(
+                            name=DEFAULT_FINISH_TOOL_NAME,
+                            arguments='{"reason": "done", "paths": []}',
+                            tool_call_id="call_1",
+                        ),
+                    ],
+                    token_usage=TokenUsage(input=10, answer=5),
+                ),
+            ]
+        ),
+        name="same-session-agent",
+        max_turns=1,
+        tools=[],
+        finish_tool=SIMPLE_FINISH_TOOL,
+    )
+
+    async with agent.session(resume=True, clear_cache_on_success=False, cache_on_interrupt=True) as session:
+        first_finish, _, _ = await session.run("first task")
+        assert first_finish is not None
+        second_finish, _, _ = await session.run(task2_prompt)
+        assert second_finish is None
+
+    restored_task2 = cache_manager.load_state(task2_hash)
+    assert restored_task2 is not None
+    assert restored_task2.task_hash == task2_hash
+    assert restored_task2.msgs[0].content == task2_prompt
